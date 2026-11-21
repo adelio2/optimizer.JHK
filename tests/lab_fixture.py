@@ -1,4 +1,4 @@
-"""An in-memory laboratory. No registry, files, services or process writes."""
+"""Historical laboratory fixture, isolated from the shipped application."""
 
 from dataclasses import dataclass
 

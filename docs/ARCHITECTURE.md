@@ -1,5 +1,9 @@
 # Arquitectura y validación
 
+## Monitor 0.2
+
+Las dos entradas son `monitor.pyw` para el ejecutable gráfico y `start.py` para el código fuente. La interfaz consume `LiveSampler`, que consulta Windows a través de ctypes y conserva únicamente el intervalo anterior de CPU. `SingleFlight` limita cada tipo de consulta a una operación pendiente y entrega el resultado al hilo de Tk. La lista de procesos se consulta por separado a petición del usuario. Se cierran los identificadores de Windows después de cada lectura. Los ensayos de laboratorio están en la carpeta de pruebas. Las decisiones siguientes corresponden al prototipo anterior y al diseño futuro.
+
 ## Decisión inicial
 
 Se adopta Python y Tkinter en lugar de C# y WPF para el primer prototipo, a petición

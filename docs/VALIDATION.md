@@ -1,5 +1,9 @@
 # Estado de validación — 19 de noviembre de 2026
 
+## Monitor 0.2 · 20 de noviembre de 2026
+
+Verificado en Windows 11 x64 con muestras reales de RAM, CPU, disco y memoria por proceso. Pasaron 31 pruebas de lógica y la comprobación gráfica con lecturas lentas, fallos parciales, pausa, cierre y disposición en una y dos columnas. El ejecutable portátil abrió su ventana, respondió y cerró en este equipo. Su conjunto de trabajo observado con la ventana minimizada fue de 33,7 MiB en una muestra. Queda pendiente la verificación en una instalación limpia de otro equipo y en ARM64. Las anotaciones siguientes describen versiones anteriores.
+
 Entorno: Python 3.14.3, Tkinter 8.6, Windows, ejecución sin paquetes externos.
 
 ## Alcance

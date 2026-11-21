@@ -1,92 +1,18 @@
 # optimizer.JHK
 
-Prototipo 0.1 en Python para diagnosticar memoria y ensayar cambios ficticios.
-**Todavía no aplica optimizaciones reales ni ha sido validado para modificar Windows.**
+Monitor local de recursos de solo lectura. La versión portátil 0.2 incluye Python y Tk para Windows x64. Extrae la carpeta completa del ZIP y abre `optimizer.JHK.exe` junto a su carpeta `_internal`.
 
-## Ejecutar
+El panel muestra RAM ocupada, disponible y comprometida, tiempo de CPU ocupado, espacio libre en la unidad del programa y RAM del monitor. La CPU aparece a partir de dos lecturas. La actualización automática es optativa y espera tres segundos después de cada consulta. **Consultar procesos** obtiene los ocho procesos accesibles con mayor memoria residente en ese instante. El contador de omitidos incluye procesos cerrados durante la lectura y procesos protegidos. La memoria residente puede incluir páginas compartidas.
 
-Requiere Python 3.11 o posterior con Tkinter. Desarrollo inicial: Python 3.14.3,
-Tkinter 8.6, Windows. No se necesita instalar paquetes ni ejecutar como administrador.
-Desde `C:\optimizer.JHK`:
+## Desarrollo
 
-```powershell
-python -B start.py
-```
+Con Python 3.11 o posterior y Tkinter, abre la carpeta del proyecto en Visual Studio Code. Ejecuta `python -B start.py` para abrir el panel o `python -B start.py --read-only` para obtener una muestra en JSON.
 
-La interfaz inicia con datos ficticios. El botón **Leer memoria real** realiza una
-consulta manual a Windows; es opcional y solo lee contadores globales de memoria.
-No se recopilan nombres de usuario, rutas personales ni listas de procesos.
+Las pruebas de lógica se ejecutan con `python -B -m unittest discover -s tests`. La prueba de interfaz se ejecuta con `python -B tests/ui_smoke.py`. Los datos de prueba residen en `tests/`.
 
-Modo de consola con datos ficticios:
+## Compilación
 
-```powershell
-python -B start.py --demo
-```
-
-Consulta real opcional de solo lectura:
-
-```powershell
-python -B start.py --read-only
-```
-
-Pruebas sin consultar ni modificar el sistema operativo:
-
-```powershell
-python -B -m unittest discover -s tests -v
-```
-
-Prueba explícita de controles de la interfaz, en una ventana oculta y con datos ficticios:
-
-```powershell
-python -B tests/ui_smoke.py
-```
-
-## Lo que contiene
-
-- Interfaz oscura original, con acentos turquesa y navegación lateral.
-- **Resumen:** tarjetas de memoria, observaciones y consulta manual.
-- **Laboratorio:** vista previa, escenario de error y confirmación separados en tarjetas.
-- **Actividad:** resultados de los ensayos de esta sesión, incluso tras reiniciar el laboratorio.
-- Contenido desplazable para acceder a los controles en ventanas pequeñas (mínimo 900 × 640).
-
-- Panel de RAM utilizable, disponible, ocupada y memoria comprometida/límite.
-- Datos demostrativos claramente marcados.
-- Indicadores orientativos: menos del 15 % disponible o compromiso >= 90 %.
-  Son umbrales de revisión, no pruebas de lentitud, fugas ni recomendaciones de compra.
-- Laboratorio en memoria: vista previa, aprobación, conflicto de estado, acceso
-  denegado, fallo de verificación, reversión y reversión fallida.
-- Consultas Win32 mediante ctypes, sin dependencias de terceros.
-
-La RAM utilizable puede ser inferior a la instalada. La memoria comprometida no
-es el tamaño del archivo de paginación ni la RAM física ocupada. No se suman esos
-valores. Las muestras en vivo son manuales, no hay medición de tendencias todavía.
-
-## Límites de esta versión
-
-No contiene un ejecutor real, elevación de permisos, limpieza, edición del registro,
-cierre de procesos, modificación de servicios, red, telemetría o persistencia.
-La simulación no demuestra que una futura modificación real sea segura.
-No mide todavía CPU, disco, procesos individuales, compresión ni fallos de página.
-No incluye detección fiable de fugas, benchmarks ni mejoras de rendimiento probadas.
-No instala tareas, servicios o aplicaciones de inicio. El historial visible se pierde
-al cerrar la aplicación; reiniciar el laboratorio conserva el registro de la sesión.
-
-Todos los archivos del proyecto están dentro de esta carpeta. `-B` evita generar
-archivos de bytecode. Python y Windows pueden mantener registros propios ajenos al
-control de la aplicación; no se promete que un proceso no produzca ningún efecto
-secundario del sistema operativo.
-
-## Organización
-
-```text
-start.py                         Entrada
-optimizer_jhk/diagnostics.py      Datos y lector Win32 de solo lectura
-optimizer_jhk/simulation.py       Laboratorio ficticio sin APIs de modificación
-optimizer_jhk/ui.py               Interfaz Tkinter
-optimizer_jhk/__main__.py         Consola y selección de modo
-tests/test_core.py               Pruebas con datos y APIs falsas
-docs/ARCHITECTURE.md              Decisiones y fases de validación
-```
+Desde la raíz del proyecto, en un entorno de desarrollo Windows x64 con PyInstaller 6.22.3, ejecuta `python -m PyInstaller --onedir --windowed --noupx --name optimizer.JHK --specpath build monitor.pyw`. La carpeta portátil se genera en `dist/`.
 
 ## Licencia y publicación
 

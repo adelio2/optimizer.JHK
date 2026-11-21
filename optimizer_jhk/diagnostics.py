@@ -4,6 +4,7 @@ import ctypes
 import sys
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
+from functools import lru_cache
 
 
 GIB = 1024 ** 3
@@ -47,11 +48,6 @@ def assess(snapshot):
     return messages
 
 
-def demo_snapshot():
-    return MemorySnapshot(8 * GIB, GIB, 9 * GIB, 16 * GIB,
-                          "SIMULACIÓN · datos ficticios", "Escenario fijo de laboratorio")
-
-
 class PerformanceInformation(ctypes.Structure):
     # DWORD has 32 bits; SIZE_T follows the Python process pointer size.
     _fields_ = [("cb", ctypes.c_uint32)] + [
@@ -75,13 +71,19 @@ def snapshot_from_info(info):
     )
 
 
-def read_windows_memory():
+@lru_cache(maxsize=1)
+def _performance_reader():
     if sys.platform != "win32":
         raise OSError("El diagnóstico real solo está disponible en Windows.")
     api = ctypes.WinDLL("psapi.dll", use_last_error=True)
     function = api.GetPerformanceInfo
     function.argtypes = [ctypes.POINTER(PerformanceInformation), ctypes.c_uint32]
     function.restype = ctypes.c_int
+    return function
+
+
+def read_windows_memory():
+    function = _performance_reader()
     info = PerformanceInformation()
     info.cb = ctypes.sizeof(info)
     if not function(ctypes.byref(info), info.cb):

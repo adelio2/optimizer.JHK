@@ -4,8 +4,9 @@ import threading
 
 
 class SingleFlight:
-    def __init__(self, read):
+    def __init__(self, read, *, finish_on_exit=False):
         self.read = read
+        self.finish_on_exit = finish_on_exit
         self.results = queue.Queue(maxsize=1)
         self.busy = False
         self.closed = threading.Event()
@@ -24,7 +25,7 @@ class SingleFlight:
             if not self.closed.is_set():
                 self.results.put_nowait(result)
 
-        self.thread = threading.Thread(target=work, name="JHK-metrics", daemon=True)
+        self.thread = threading.Thread(target=work, name="JHK-worker", daemon=not self.finish_on_exit)
         try:
             self.thread.start()
         except Exception:

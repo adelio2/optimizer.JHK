@@ -4,7 +4,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from optimizer_jhk.diagnostics import demo_snapshot
+from fixtures import demo_snapshot
 from optimizer_jhk.live_metrics import FileTime, LiveSampler, ProcessMemory, cpu_percent
 from optimizer_jhk.sampling import SingleFlight
 

@@ -2,23 +2,27 @@
 import tkinter as tk
 from tkinter import ttk
 
-BG = "#101722"
-SIDE = "#0b111b"
-CARD = "#1a2433"
-BORDER = "#2b394e"
-TEXT = "#edf3fb"
+BG = "#0A0A0F"
+SIDE = "#101016"
+CARD = "#12121A"
+BORDER = "#25252C"
+TEXT = "#E8E8F0"
 MUTED = "#a3b4ca"
-ACCENT = "#61ddc2"
+ACCENT = "#00E5A0"
 BLUE = "#8ab8ff"
 
 
-def label(parent, text=None, *, variable=None, size=10, color=TEXT, bold=False):
+def label(parent, text=None, *, variable=None, size=10, color=TEXT, bold=False, family="Inter"):
     options = {"textvariable": variable} if variable is not None else {"text": text}
     widget = tk.Label(parent, bg=parent.cget("bg"), fg=color,
-                      font=("Segoe UI", size, "bold" if bold else "normal"),
+                      font=(family, size, "bold" if bold else "normal"),
                       anchor="w", justify="left", **options)
     widget.pack(fill="x", pady=(0, 8))
-    widget.bind("<Configure>", lambda event: widget.configure(wraplength=max(80, event.width - 4)))
+    def wrap(event):
+        width = max(80, event.width - 4)
+        if int(widget.cget("wraplength")) != width:
+            widget.configure(wraplength=width)
+    widget.bind("<Configure>", wrap)
     return widget
 
 

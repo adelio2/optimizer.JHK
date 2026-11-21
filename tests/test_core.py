@@ -5,12 +5,17 @@ from unittest.mock import patch
 
 from optimizer_jhk.diagnostics import (
     GIB, MemorySnapshot, PerformanceInformation, assess,
-    demo_snapshot, read_windows_memory, snapshot_from_info,
+    read_windows_memory, snapshot_from_info, _performance_reader,
 )
-from optimizer_jhk.simulation import Lab
+from fixtures import demo_snapshot
+from lab_fixture import Lab
 
 
 class MemoryTests(unittest.TestCase):
+    def setUp(self):
+        _performance_reader.cache_clear()
+        self.addCleanup(_performance_reader.cache_clear)
+
     def test_demo_has_clear_origin(self):
         self.assertIn("SIMULACIÓN", demo_snapshot().source)
         self.assertEqual(demo_snapshot().used_percent, 87.5)
