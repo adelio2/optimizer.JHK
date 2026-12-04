@@ -1,109 +1,161 @@
+import ctypes
 import os
 import sys
 import time
 import tkinter as tk
 import winreg
 from tkinter import ttk
-from tkinter.scrolledtext import ScrolledText
 
 from .diagnostics import GIB, assess
 from .live_metrics import LiveSampler
 from .processes import top_processes
 from .sampling import SingleFlight
 from .startup import list_startup
+from .widgets import BG, CARD, MUTED, TEXT, card, label
+
+
+def registry_text(path, name):
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, path) as key:
+            value = winreg.QueryValueEx(key, name)[0]
+            return value.strip() if isinstance(value, str) else ""
+    except OSError:
+        return ""
+
+
+def processor_name():
+    return registry_text(r"HARDWARE\DESCRIPTION\System\CentralProcessor\0", "ProcessorNameString") or "Modelo de CPU no disponible"
+
+
+def graphics_rows():
+    class DisplayDevice(ctypes.Structure):
+        _fields_ = [("size", ctypes.c_uint32), ("device", ctypes.c_wchar * 32),
+                    ("model", ctypes.c_wchar * 128), ("flags", ctypes.c_uint32),
+                    ("identifier", ctypes.c_wchar * 128), ("key", ctypes.c_wchar * 128)]
+
+    device = DisplayDevice()
+    device.size = ctypes.sizeof(device)
+    rows, seen = [], set()
+    index = 0
+    while ctypes.windll.user32.EnumDisplayDevicesW(None, index, ctypes.byref(device), 0):
+        index += 1
+        if device.key in seen or not device.model:
+            continue
+        seen.add(device.key)
+        path = device.key
+        prefix = "\\Registry\\Machine\\"
+        driver = registry_text(path[len(prefix):], "DriverVersion") if path.lower().startswith(prefix.lower()) else ""
+        rows.append(("Adaptador", device.model))
+        if driver:
+            rows.append(("Controlador", driver))
+    return rows or [("Adaptadores", "Sin lectura disponible")]
 
 
 def collect_report():
     sampler = LiveSampler()
     sampler.sample()
-    time.sleep(0.5)
+    time.sleep(.5)
     snap = sampler.sample()
-    lines = ["optimizer.JHK", snap.sampled_at, f"Windows · compilación {sys.getwindowsversion().build}"]
-    try:
-        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0") as key:
-            lines.append("CPU · " + winreg.QueryValueEx(key, "ProcessorNameString")[0].strip())
-    except OSError:
-        lines.append("Modelo de CPU · No disponible")
-    cores = os.cpu_count()
-    if cores:
-        lines.append(f"Procesadores lógicos · {cores}")
-    if snap.cpu_percent is not None:
-        lines.append(f"Uso de CPU · {snap.cpu_percent:.1f} %")
-    if snap.memory:
-        m = snap.memory
-        lines += [f"RAM · {m.total_bytes/GIB:.2f} GiB utilizables, {m.available_bytes/GIB:.2f} GiB disponibles",
-                  f"Memoria comprometida · {m.committed_bytes/GIB:.2f} / {m.commit_limit_bytes/GIB:.2f} GiB"]
-    if snap.disk:
-        disk = snap.disk[1]
-        lines.append(f"Disco · {disk.free/GIB:.1f} GiB libres de {disk.total/GIB:.1f} GiB")
-    lines.extend(f"{name} · No disponible" for name in snap.errors)
+    build = sys.getwindowsversion().build
+    edition = registry_text(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion", "EditionID")
+    system = [("Sistema operativo", f"Windows · {edition or 'edición sin identificar'} · compilación {build}"),
+              ("Procesador", processor_name()), ("Procesadores lógicos", str(os.cpu_count() or "Sin lectura"))]
+    memory = snap.memory
+    resources = [
+        ("Uso de CPU", f"{snap.cpu_percent:.1f} %" if snap.cpu_percent is not None else "Sin lectura"),
+        ("Memoria utilizable", f"{memory.total_bytes/GIB:.2f} GiB" if memory else "Sin lectura"),
+        ("Memoria disponible", f"{memory.available_bytes/GIB:.2f} GiB" if memory else "Sin lectura"),
+        ("Memoria comprometida", f"{memory.committed_bytes/GIB:.2f} de {memory.commit_limit_bytes/GIB:.2f} GiB" if memory else "Sin lectura"),
+        ("Almacenamiento", f"{snap.disk[0]} · {snap.disk[1].free/GIB:.1f} GiB libres de {snap.disk[1].total/GIB:.1f} GiB" if snap.disk else "Sin lectura"),
+    ]
     try:
         processes, skipped = top_processes()
-        lines += ["", "Procesos con mayor RAM (PID · memoria)"]
-        lines.extend(f"{row.pid} · {row.working_set/2**20:.1f} MiB" for row in processes)
-        lines.append(f"Procesos omitidos por acceso o cierre · {skipped}")
+        usage = [(f"PID {r.pid}", f"{r.working_set/2**20:.1f} MiB") for r in processes]
+        usage.append(("Procesos omitidos", str(skipped)))
     except OSError:
-        lines.append("Procesos · No disponible")
+        usage = [("Procesos", "Sin lectura disponible")]
     try:
         entries = list_startup()
-        active = sum(entry.enabled for entry in entries)
-        lines += ["", f"Inicio del usuario (Run) · {active} activos, {len(entries)-active} desactivados"]
+        active = sum(e.enabled for e in entries)
+        session = [("Inicio de la cuenta", f"{active} activos · {len(entries)-active} desactivados")]
     except OSError:
-        lines.append("Inicio del usuario · No disponible")
-    if snap.memory:
-        lines += ["", "Observaciones", *assess(snap.memory)]
-    return "\n".join(lines)
+        session = [("Inicio de la cuenta", "Sin lectura disponible")]
+    if memory:
+        session.extend(("Memoria", note) for note in assess(memory))
+    return snap.sampled_at, [("Sistema", system), ("Gráficos", graphics_rows()), ("Recursos", resources),
+                            ("Procesos con mayor uso de RAM", usage), ("Sesión y observaciones", session)]
 
 
-def open_report(root):
-    existing = root.children.get("report")
-    if existing is not None:
-        existing.lift()
-        return
-    dialog = tk.Toplevel(root, name="report")
-    dialog.title("Informe del equipo · optimizer.JHK")
-    dialog.transient(root)
-    view = ScrolledText(dialog, width=72, height=23, wrap="word", padx=12, pady=12)
-    view.pack(fill="both", expand=True)
-    view.insert("1.0", "Consultando Windows…")
-    view.configure(state="disabled")
-    status = tk.StringVar(dialog)
-    worker = SingleFlight(collect_report)
+class ReportView:
+    def __init__(self, parent):
+        self.parent = parent
+        self.worker = SingleFlight(collect_report)
+        self.token = None
+        self.text = ""
+        bar = tk.Frame(parent, bg=BG)
+        bar.pack(fill="x", pady=(0, 8))
+        self.refresh_button = ttk.Button(bar, text="Actualizar", command=self.refresh)
+        self.refresh_button.pack(side="left")
+        self.copy_button = ttk.Button(bar, text="Copiar informe", command=self.copy, state="disabled")
+        self.copy_button.pack(side="right")
+        self.status = tk.StringVar()
+        label(parent, variable=self.status, color=MUTED)
+        self.sheet = tk.Frame(parent, bg=BG)
+        self.sheet.pack(fill="x")
+        parent.bind("<Destroy>", self.close, add="+")
 
-    def copy():
-        try:
-            root.clipboard_clear()
-            root.clipboard_append(view.get("1.0", "end-1c"))
-            status.set("Informe copiado.")
-        except tk.TclError:
-            status.set("Portapapeles ocupado. Vuelve a intentar.")
+    def refresh(self):
+        if self.worker.request():
+            self.refresh_button.state(["disabled"])
+            self.status.set("Consultando el equipo…")
+            self.token = self.parent.after(120, self.poll)
 
-    button = ttk.Button(dialog, text="Copiar informe", command=copy, state="disabled")
-    button.pack(side="left", padx=8, pady=8)
-    ttk.Label(dialog, textvariable=status).pack(side="left")
-
-    token = [None]
-
-    def poll():
-        token[0] = None
-        result = worker.take()
-        if result is None:
-            token[0] = dialog.after(100, poll)
+    def poll(self):
+        self.token = None
+        reply = self.worker.take()
+        if reply is None:
+            self.token = self.parent.after(120, self.poll)
             return
-        data, error = result
-        view.configure(state="normal")
-        view.delete("1.0", "end")
-        view.insert("1.0", "Error al recopilar el informe." if error else data)
-        view.configure(state="disabled")
-        if not error:
-            button.state(["!disabled"])
+        self.refresh_button.state(["!disabled"])
+        result, error = reply
+        if error:
+            self.status.set(f"No se pudo actualizar. {error}")
+            return
+        stamp, groups = result
+        for child in self.sheet.winfo_children():
+            child.destroy()
+        lines = ["optimizer.JHK", stamp]
+        for heading, rows in groups:
+            panel, inner = card(self.sheet, heading, "")
+            panel.pack(fill="x", pady=(0, 8))
+            lines.extend(("", heading))
+            for field, value in rows:
+                row = tk.Frame(inner, bg=CARD)
+                row.pack(fill="x", pady=3)
+                row.columnconfigure(0, weight=2, uniform="fields")
+                row.columnconfigure(1, weight=3, uniform="fields")
+                for col, content in enumerate((field, value)):
+                    item = tk.Label(row, text=content, bg=CARD, fg=TEXT if col else MUTED,
+                                    anchor="nw", justify="left", wraplength=120)
+                    item.grid(row=0, column=col, sticky="new", padx=(0, 8))
+                    item.bind("<Configure>", lambda e: e.widget.configure(wraplength=max(50, e.width-4))
+                              if int(e.widget.cget("wraplength")) != max(50, e.width-4) else None)
+                lines.append(f"{field} · {value}")
+        self.text = "\n".join(lines)
+        self.status.set(f"Lectura del equipo · {stamp}")
+        self.copy_button.state(["!disabled"])
 
-    def close(event):
-        if event.widget is dialog:
-            worker.close()
-            if token[0] is not None:
-                dialog.after_cancel(token[0])
+    def copy(self):
+        if self.text:
+            try:
+                self.parent.clipboard_clear()
+                self.parent.clipboard_append(self.text)
+                self.status.set("Informe copiado al portapapeles.")
+            except tk.TclError:
+                self.status.set("Portapapeles ocupado. Vuelve a intentar.")
 
-    dialog.bind("<Destroy>", close)
-    worker.request()
-    token[0] = dialog.after(100, poll)
+    def close(self, event):
+        if event.widget is self.parent:
+            self.worker.close()
+            if self.token is not None:
+                self.parent.after_cancel(self.token)

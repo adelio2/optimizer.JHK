@@ -6,7 +6,7 @@ from collections import deque
 from tkinter import filedialog, messagebox, ttk
 
 from .sampling import SingleFlight
-from .widgets import ACCENT, BG, BORDER, CARD, MUTED, TEXT, ScrollPage, card, label
+from .widgets import ACCENT, BG, BLUE, BORDER, CARD, MUTED, SIDE, TEXT, ScrollPage, card, label
 
 GOLD = "#FFB800"
 GIB = 2**30
@@ -41,8 +41,14 @@ class Premium:
     def __init__(self, root, tabs, dashboard, processes):
         self.root, self.tabs = root, tabs
         self.dashboard,self.processes=dashboard,processes
+        self.background = tk.BooleanVar(value=False)
+        self.path_job = None
+        self.path_key = self.requested_key = None
+        self.path_value = ""
+        for event in ("<Map>", "<Unmap>"):
+            root.bind(event, self.visibility_changed, add="+")
         self.ready=False
-        self.enabled=set()
+        self.enabled={str(processes.frame)}
         self.jobs = []
         self.timer = None
         self.deadline = {}
@@ -51,6 +57,10 @@ class Premium:
         self.rows, self.flags = [], {}
         self.sort = ("ram", True)
         tabs.bind("<<NotebookTabChanged>>",self.changed,add="+")
+
+    def visibility_changed(self, event):
+        if event.widget is self.root and self.ready:
+            self.wake()
 
     def enable(self,page):
         self.enabled.add(str(page.frame))
@@ -64,10 +74,12 @@ class Premium:
     def changed(self,*_):
         active=self.tabs.select()
         if active not in self.enabled:
+            if self.ready:
+                self.wake()
             return
         if not self.ready:
             try:
-                from .premium_services import AlertService, SystemMonitorService, ProcessManagerService, hardware
+                from .premium_services import AlertService, SystemMonitorService, ProcessManagerService, hardware, read_sensors
 
             except ImportError:
                 if not getattr(self,"dependency_note",False):
@@ -81,11 +93,11 @@ class Premium:
             self.monitor_job=SingleFlight(self.monitor.sample)
             self.proc_job=SingleFlight(self.manager.sample)
             self.hw_job=SingleFlight(hardware)
-            self.jobs=[self.monitor_job,self.proc_job,self.hw_job]
+            self.sensor_job = SingleFlight(read_sensors)
+            self.jobs=[self.monitor_job,self.proc_job,self.hw_job,self.sensor_job]
             self.action=None
             self.window=60
             self.sensors=tk.BooleanVar()
-            self.high=False
             self.hw={}
             self.last_hw=0
             self.ready=True
@@ -94,12 +106,18 @@ class Premium:
             self.build_plots()
         if active==str(self.processes.frame) and not hasattr(self,"table"):
             self.build_processes()
-        if self.timer is None:
-            self.tick()
+        self.wake()
+
+    def wake(self):
+        if self.timer is not None:
+            self.root.after_cancel(self.timer)
+            self.timer = None
+        self.tick()
 
     def build_dashboard(self):
         body=self.dashboard.body
         main,inner=card(body,"Sistema","Rendimiento en vivo")
+        self.performance_panel = main
         main.pack(fill="x",pady=5)
         row=tk.Frame(inner,bg=CARD)
         row.pack(fill="x")
@@ -115,8 +133,9 @@ class Premium:
         label(inner,variable=self.device,color=MUTED)
         self.sensor_label=tk.Label(inner,bg=CARD,fg=MUTED,text="Sensor no disponible",justify="left",anchor="w")
         hint(self.sensor_label,lambda _:"Sensores de Windows y OpenHardwareMonitor; temperatura de disco cuando esté disponible.")
-        ttk.Checkbutton(inner,text="Temperaturas y sensores",variable=self.sensors,command=self.paint_hw).pack(anchor="w")
+        ttk.Checkbutton(inner,text="Temperaturas y sensores",variable=self.sensors,command=self.sensor_changed).pack(anchor="w")
         self.sensor_label.pack(fill="x")
+        ttk.Checkbutton(inner,text="Registrar rendimiento al minimizar",variable=self.background,command=self.wake).pack(anchor="w")
         limits=tk.Frame(body,bg=BG)
         limits.pack(fill="x")
         for seconds,title in ((60,"1 min"),(300,"5 min"),(900,"15 min")):
@@ -124,17 +143,28 @@ class Premium:
         self.button(limits,"CSV",self.export,True)
         self.sensor_rows=tk.Frame(inner,bg=CARD)
         self.sensor_rows.pack(fill="x")
+        self.disk_detail=tk.StringVar()
+        self.disk_note=label(body,variable=self.disk_detail,color=MUTED)
+        self.disk_note.pack_forget()
         self.button(limits,"Salud del disco",self.show_disks,True)
         self.plot_frame=tk.Frame(body,bg=CARD)
         self.plot_frame.pack(fill="x")
+    def sensor_changed(self):
+        self.paint_hw()
+        self.wake()
+
     def show_disks(self):
+        if not self.sensors.get():
+            self.sensors.set(True)
+            self.sensor_changed()
         drives=self.hw.get("drives") or []
         lines=[]
         for d in drives:
             wear=d.get("wear")
             life=f"{100-wear}/100 de vida útil estimada" if type(wear) is int and 0<=wear<=100 else "Desgaste sin lectura"
             lines.append(f"{d['name']} · {d['health']} · {life}")
-        messagebox.showinfo("Estado de discos físicos","\n".join(lines) or "Sensor no disponible",parent=self.root)
+        self.disk_detail.set("\n".join(lines) or "Sensor de disco no disponible.")
+        self.disk_note.pack(fill="x",before=self.plot_frame)
 
     def build_plots(self):
         self.plots=[]
@@ -209,84 +239,141 @@ class Premium:
             self.sensor_label.configure(text=self.sensor_label.cget("text")+"\n"+extra)
 
     def build_processes(self):
-        body=self.processes.body
-        self.query=tk.StringVar()
-        label(body,"Buscar proceso")
-        ttk.Entry(body,textvariable=self.query).pack(fill="x")
-        self.query.trace_add("write",lambda *_:self.render())
-        cols=("pid","name","cpu","ram","status","action")
-        self.table=ttk.Treeview(body,columns=cols,show="headings",height=15,selectmode="browse")
-        for col,title,width in zip(cols,("PID","Nombre","CPU %","RAM MiB","Estado","Acción"),(55,155,58,74,80,75)):
-            self.table.heading(col,text=title,command=lambda k=col:self.sort_by(k))
-            self.table.column(col,width=width,minwidth=38)
-        self.table.pack(fill="both",expand=True)
-        def tip(e):
-            row=self.mapping.get(self.table.identify_row(e.y))
-            return (row["exe"] or "Ruta no disponible") if row else ""
-        hint(self.table,tip)
-        self.mapping={}
-        self.displayed={}
-        self.table.bind("<ButtonRelease-1>",self.cell)
-        bar=tk.Frame(body,bg=BG)
-        bar.pack(fill="x")
-        self.button(bar,"Detener",lambda:self.action_start(False),True)
-        self.button(bar,"Reiniciar",lambda:self.action_start(True),True)
-        self.button(bar,"Alto consumo",self.filter_high,True)
-        self.notice=tk.StringVar()
-        label(body,variable=self.notice,color=GOLD)
-        self.alert_text=tk.StringVar()
-        label(body,variable=self.alert_text,color=MUTED)
+        body = self.processes.body
+        highlights = tk.Frame(body, bg=BG)
+        highlights.pack(fill="x", pady=(2, 10))
+        self.leaders = {}
+        for index, (field, title, color) in enumerate((("ram", "Mayor uso de memoria", ACCENT),
+                                                       ("cpu", "Mayor uso de CPU", BLUE))):
+            highlights.columnconfigure(index, weight=1, uniform="leaders")
+            panel = tk.Frame(highlights, bg=CARD, highlightthickness=1, highlightbackground=BORDER)
+            panel.grid(row=0, column=index, sticky="nsew", padx=(0, 4) if index == 0 else (4, 0))
+            tk.Frame(panel, height=2, bg=color).pack(fill="x")
+            inner = tk.Frame(panel, bg=CARD, padx=12, pady=8)
+            inner.pack(fill="both", expand=True)
+            label(inner, title, size=9, color=MUTED)
+            amount = tk.StringVar(value="—")
+            name = tk.StringVar(value="Esperando lectura")
+            self.leaders[field] = (amount, name)
+            label(inner, variable=amount, size=17, bold=True, family="Segoe UI")
+            label(inner, variable=name, size=9, color=MUTED)
 
-    def cell(self,e):
-        if self.table.identify_column(e.x)=="#6" and self.table.identify_row(e.y):
-            self.action_start(False)
+        toolbar = tk.Frame(body, bg=BG)
+        toolbar.pack(fill="x", pady=(0, 8))
+        self.query = tk.StringVar()
+        tk.Label(toolbar, text="Buscar", bg=BG, fg=MUTED).pack(side="left", padx=(0, 6))
+        self.high_only = tk.BooleanVar()
+        ttk.Checkbutton(toolbar, text="Alto consumo", variable=self.high_only,
+                        command=self.render).pack(side="right")
+        ttk.Entry(toolbar, width=8, textvariable=self.query).pack(side="left", fill="x", expand=True)
+        pane = tk.Frame(body, bg=BORDER, padx=1, pady=1)
+        pane.pack(fill="x")
+        cols = ("name", "ram", "cpu", "pid", "status")
+        self.table = ttk.Treeview(pane, columns=cols, show="headings", height=10, selectmode="browse")
+        scrollbar = ttk.Scrollbar(pane, command=self.table.yview)
+        scrollbar.pack(side="right", fill="y")
+        self.table.configure(yscrollcommand=scrollbar.set)
+        self.table.pack(fill="x", expand=True)
+        for col, title, width in zip(cols, ("Programa", "RAM (MiB)", "CPU %", "PID", "Estado"), (185, 96, 68, 60, 96)):
+            self.table.heading(col, text=title, anchor="w" if col in ("name","status") else "e")
+            self.table.column(col, width=width, minwidth=45, anchor="w" if col in ("name","status") else "e")
+            if col in ("ram","cpu"):
+                self.table.heading(col, command=lambda k=col:self.sort_by(k))
+        def resize(event):
+            columns = cols if event.width >= self.root.winfo_fpixels("380p") else cols[:3]
+            if tuple(self.table["displaycolumns"]) != columns:
+                self.table.configure(displaycolumns=columns)
+        self.table.bind("<Configure>", resize)
+        self.table.tag_configure("stripe", background=CARD)
+        self.table.tag_configure("alert", foreground="#ffc593")
+        self.mapping = {}
+        self.displayed = {}
+        self.query.trace_add("write", lambda *_:self.render())
+        self.tally = tk.StringVar(value="Consultando procesos…")
+        label(body, variable=self.tally, color=MUTED, size=9)
+        self.selection_note = tk.StringVar(value="Selecciona un proceso para administrarlo.")
+        label(body, variable=self.selection_note, size=10)
+        actions = tk.Frame(body, bg=BG)
+        actions.pack(fill="x")
+        self.proc_buttons = [self.button(actions, title, lambda r=restart:self.action_start(r))
+                             for title,restart in (("Detener", False), ("Reiniciar", True))]
+        self.table.bind("<<TreeviewSelect>>", self.selected_process)
+        self.selected_process()
+        self.notice = tk.StringVar()
+        label(body, variable=self.notice, color=BLUE)
+        self.alert_text = tk.StringVar()
+        label(body, variable=self.alert_text, color="#ffc593")
 
-    def filter_high(self):
-        self.high=not self.high
-        self.render()
+    def selected_process(self, *_):
+        selection = self.table.selection()
+        row = self.mapping.get(selection[0]) if selection else None
+        for button in self.proc_buttons:
+            button.state(["!disabled"] if row else ["disabled"])
+        key = row["key"] if row else None
+        if key and self.path_key != key and self.path_job is None:
+            self.requested_key = key
+            self.path_job = SingleFlight(lambda: self.manager.path(key))
+            self.path_job.request()
+        path = (self.path_value or "Ruta sin acceso") if self.path_key == key else "Consultando ruta…"
+        self.selection_note.set(f"{row['name']}  ·  PID {key[0]}  ·  {path}"
+                                if row else "Selecciona un proceso para administrarlo.")
 
-    def sort_by(self,k):
-        if k in ("ram","cpu"):
-            self.sort=(k,not self.sort[1] if k==self.sort[0] else True)
-            self.render()
+    def sort_by(self, key):
+        if key not in ("ram", "cpu"):
+            return
+        current, descending = self.sort
+        self.sort = (key, not descending if key == current else True)
+        ordered = self.ordered_ids()
+        self.table.set_children("", *ordered)
+        self.table.yview_moveto(0)
+        self.update_tally()
+
+    def ordered_ids(self):
+        key, descending = self.sort
+        unknown = float("-inf") if descending else float("inf")
+        def value(iid):
+            reading = self.mapping[iid][key]
+            return unknown if reading is None else reading
+        return sorted(self.mapping, key=value, reverse=descending)
+
+    def update_tally(self):
+        key, descending = self.sort
+        metric = "memoria" if key == "ram" else "CPU"
+        direction = "mayor a menor" if descending else "menor a mayor"
+        self.tally.set(f"{len(self.mapping)} de {len(self.rows)} procesos · {metric} de {direction}")
 
     def render(self):
-        key,rev=self.sort
-        selected=self.table.selection()
-        scroll=self.table.yview()
         previous=self.mapping
         self.mapping={}
-        ordered=[]
         alerts=[]
-        query=self.query.get().casefold()
-        for r in sorted(self.rows,key=lambda r:r[key] if r[key] is not None else -1,reverse=rev):
+        query=self.query.get().strip().casefold()
+        high=self.high_only.get()
+        for r in self.rows:
             flag=self.flags.get(r["key"])
             if flag:
                 alerts.append(f"{self.sample_clock} · {r['name']} · {flag}")
-            if query not in r["name"].casefold() or (self.high and (r['ram'] or 0)<=100*2**20 and (r['cpu'] or 0)<=10):
+            if query not in r["name"].casefold() or (high and (r['ram'] or 0)<=100*2**20 and (r['cpu'] or 0)<=10):
                 continue
             iid=str(r["key"])
             self.mapping[iid]=r
-            ordered.append(iid)
-            values=(r["key"][0],r["name"],"—" if r["cpu"] is None else f"{r['cpu']:.1f}",
-                    "—" if r["ram"] is None else f"{r['ram']/2**20:.1f}",r["status"] or "—","Detener")
-            appearance=(values,bool(flag))
+            values=(r["name"], "—" if r["ram"] is None else f"{r['ram']/2**20:.1f}",
+                    "—" if r["cpu"] is None else f"{r['cpu']:.1f}", r["key"][0], {"running": "Activo", "stopped": "Detenido", "sleeping": "En espera"}.get(r["status"], r["status"] or "—"))
+            tags = (("stripe",) if r["key"][0] // 4 % 2 == 0 else ()) + (("alert",) if flag else ())
+            appearance=(values,tags)
             if iid not in previous:
-                self.table.insert("","end",iid=iid,values=values,tags=("alert",) if flag else ())
+                self.table.insert("","end",iid=iid,values=values,tags=tags)
             elif self.displayed.get(iid)!=appearance:
-                self.table.item(iid,values=values,tags=("alert",) if flag else ())
+                self.table.item(iid,values=values,tags=tags)
             self.displayed[iid]=appearance
         for iid in previous.keys()-self.mapping.keys():
             self.table.delete(iid)
             self.displayed.pop(iid,None)
+        ordered = self.ordered_ids()
         if tuple(ordered)!=self.table.get_children():
             self.table.set_children("",*ordered)
-        self.table.tag_configure("alert",foreground="#ff7068" if int(time.monotonic()/2)%2 else "#ffb5ac")
-        if selected and self.table.exists(selected[0]):
-            self.table.selection_set(selected[0])
-        if scroll:
-            self.table.yview_moveto(scroll[0])
-        self.alert_text.set(("\n".join(alerts) or "Sin alertas de crecimiento en el intervalo observado."))
+        self.update_tally()
+        self.selected_process()
+        self.alert_text.set("\n".join(alerts))
 
     def action_start(self,restart,force=False,target=None):
         if self.action:
@@ -304,26 +391,45 @@ class Premium:
         self.notice.set("Deteniendo…")
         self.action=SingleFlight(lambda:self.manager.act(r["key"],restart,force,self.stages.put),finish_on_exit=True)
         self.action.request()
+        if self.timer is not None:
+            self.wake()
 
     def tick(self):
         self.timer=None
         active=self.tabs.select()
         now=time.monotonic()
-        for job,page,period,show in ((self.monitor_job,self.dashboard,1,self.paint),(self.hw_job,self.dashboard,30,self.hardware_result),
+        visible = bool(self.root.winfo_viewable())
+        recording = self.background.get() and active == str(self.dashboard.frame)
+        if self.path_job:
+            reply = self.path_job.take()
+            if reply:
+                self.path_key, self.path_value = self.requested_key, reply[0]
+                self.path_job.close()
+                self.path_job = None
+                self.selected_process()
+        deadlines = []
+        for job,page,period,show in ((self.monitor_job,self.dashboard,1,self.paint),(self.hw_job,self.dashboard,float("inf"),self.hardware_result),
+                                     (self.sensor_job,self.dashboard,30,self.hardware_result),
                                      (self.proc_job,self.processes,2,self.process_result)):
             reply=job.take()
-            if reply and active==str(page.frame):
+            if reply and (active==str(page.frame) or job in (self.hw_job,self.sensor_job)):
                 data,error=reply
                 if not error:
                     show(data)
-                elif job is self.hw_job:
+                elif job in (self.hw_job,self.sensor_job):
+                    self.deadline[job] = now + 30
                     self.hardware_result({})
                 elif job is self.monitor_job:
                     self.metrics.set("Lectura de Windows no disponible.")
                 else:
                     self.notice.set("No se pudieron consultar los procesos.")
-            if active in self.enabled and active==str(page.frame) and now>=self.deadline.get(job,0) and job.request():
-                self.deadline[job]=now+period
+            if job is self.sensor_job and not self.sensors.get():
+                continue
+            if active in self.enabled and active == str(page.frame) and (visible or recording):
+                if now >= self.deadline.get(job, 0) and job.request():
+                    self.deadline[job] = now + period
+                if not job.busy and self.deadline[job] != float("inf"):
+                    deadlines.append(self.deadline[job])
         if self.action:
             while not self.stages.empty():
                 self.notice.set(self.stages.get())
@@ -336,22 +442,38 @@ class Premium:
                 restart,force,r=self.target
                 if error and error.startswith("TimeoutExpired:") and not force:
                     self.action_start(restart,True,r)
-        if active in self.enabled or self.action or any(j.busy for j in self.jobs):
-            self.timer=self.root.after(100,self.tick)
+        if self.path_job or self.action or any(job.busy for job in self.jobs):
+            deadlines.append(time.monotonic() + .1)
+        if deadlines:
+            delay = max(1, round((min(deadlines) - time.monotonic()) * 1000))
+            self.timer = self.root.after(delay, self.tick)
 
     def process_result(self,data):
         self.rows=data
+        for field, (amount, name) in self.leaders.items():
+            peak = max((r for r in data if r["key"][0] != 0 and r[field] is not None),
+                       key=lambda r:r[field], default=None)
+            if peak is None or (field == "cpu" and peak[field] == 0):
+                amount.set("—" if peak is None else "0.0 %")
+                name.set("Sin lectura" if peak is None else "Sin actividad medida")
+            else:
+                amount.set(f"{peak[field]/2**20:.0f} MiB" if field == "ram" else f"{peak[field]:.1f} %")
+                name.set(peak["name"])
         self.sample_clock=time.strftime("%H:%M:%S")
         self.flags=self.alerts.update(time.monotonic(),data)
         self.render()
 
     def hardware_result(self,data):
-        self.hw=data
+        self.hw.update(data)
         self.paint_hw()
+        if self.disk_note.winfo_manager() and self.sensors.get():
+            self.show_disks()
 
     def close(self):
         if self.timer is not None:
             self.root.after_cancel(self.timer)
+        if self.path_job:
+            self.path_job.close()
         for j in self.jobs:
             j.close()
 

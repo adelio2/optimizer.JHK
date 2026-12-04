@@ -120,20 +120,30 @@ class ProcessManagerService(CachedService):
 
     def read(self, now):
         rows, times = [], {}
-        attrs = ["pid","name","memory_info","cpu_times","status","exe","create_time"]
+        attrs = ["pid","name","memory_info","cpu_times","status","create_time"]
         for p in psutil.process_iter(attrs, ad_value=None):
             info = p.info
             key = (p.pid, info["create_time"])
             cpu = None
             if info["cpu_times"] and key[1]:
                 ticks = info["cpu_times"].user+info["cpu_times"].system
-                if key in self.times and now-self.when < 6:
+                if p.pid != 0 and key in self.times and now-self.when < 6:
                     cpu = max(0,100*(ticks-self.times[key])/((now-self.when)*(os.cpu_count() or 1)))
                 times[key] = ticks
-            rows.append(dict(key=key, name=info["name"] or "Sin acceso", exe=info["exe"], cpu=cpu,
+            rows.append(dict(key=key, name=info["name"] or "Sin acceso", cpu=cpu,
                              ram=info["memory_info"].rss if info["memory_info"] else None, status=info["status"]))
         self.times = times
         return rows
+
+    @staticmethod
+    def path(key):
+        try:
+            process = psutil.Process(key[0])
+            if key[1] and process.create_time() == key[1]:
+                return process.exe()
+        except (psutil.Error, OSError):
+            pass
+        return ""
 
     @staticmethod
     def act(key, restart=False, force=False, progress=None):
@@ -188,6 +198,17 @@ def hardware():
     $cpu=Get-CimInstance Win32_Processor | Select-Object -First 1
     $dimms=@(Get-CimInstance Win32_PhysicalMemory | Select-Object ConfiguredClockSpeed,SMBIOSMemoryType)
     $slots=(Get-CimInstance Win32_PhysicalMemoryArray | Measure-Object MemoryDevices -Sum).Sum
+    $nominal=(Get-ItemProperty 'HKLM:\HARDWARE\DESCRIPTION\System\CentralProcessor\0').'~MHz'
+    [pscustomobject]@{cpu=$cpu.Name;base=$cpu.MaxClockSpeed;nominal=$nominal;dimms=$dimms;slots=$slots;
+      gpu=@(Get-CimInstance Win32_VideoController | ForEach-Object Name)} | ConvertTo-Json -Depth 4 -Compress
+    """
+    return query_hardware(script)
+
+
+def read_sensors():
+    script = r"""
+    [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
+    $ErrorActionPreference='SilentlyContinue'
     $sensors=@(foreach($ns in 'root/LibreHardwareMonitor','root/OpenHardwareMonitor'){
         Get-CimInstance -Namespace $ns -Class Sensor | Where-Object SensorType -in 'Temperature','Load','SmallData','Data','Clock' |
             Select-Object Name,Value,SensorType,Identifier
@@ -201,10 +222,12 @@ def hardware():
         & $nv '--query-gpu=name,utilization.gpu,memory.used,memory.total,temperature.gpu,clocks.current.graphics' '--format=csv,noheader,nounits' |
             ConvertFrom-Csv -Header name,load,used,total,temp,clock
     })
-    $nominal=(Get-ItemProperty 'HKLM:\HARDWARE\DESCRIPTION\System\CentralProcessor\0').'~MHz'
-    [pscustomobject]@{cpu=$cpu.Name;base=$cpu.MaxClockSpeed;nominal=$nominal;nv=$nvdata;dimms=$dimms;slots=$slots;
-      gpu=@(Get-CimInstance Win32_VideoController | ForEach-Object Name);drives=$drives;sensors=$sensors} | ConvertTo-Json -Depth 4 -Compress
+    [pscustomobject]@{drives=$drives;sensors=$sensors;nv=$nvdata} | ConvertTo-Json -Depth 4 -Compress
     """
+    return query_hardware(script)
+
+
+def query_hardware(script):
     exe=system_dir() / "WindowsPowerShell/v1.0/powershell.exe"
     r=subprocess.run([str(exe),"-NoProfile","-NonInteractive","-Command",script],capture_output=True,
                      timeout=15,creationflags=subprocess.CREATE_NO_WINDOW,check=True)

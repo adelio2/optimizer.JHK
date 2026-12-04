@@ -2,14 +2,14 @@
 import tkinter as tk
 from tkinter import ttk
 
-BG = "#0A0A0F"
-SIDE = "#101016"
-CARD = "#12121A"
-BORDER = "#25252C"
-TEXT = "#E8E8F0"
-MUTED = "#a3b4ca"
-ACCENT = "#00E5A0"
-BLUE = "#8ab8ff"
+BG = "#111722"
+SIDE = "#0e131e"
+CARD = "#1b2433"
+BORDER = "#334157"
+TEXT = "#edf2fa"
+MUTED = "#abbad0"
+ACCENT = "#87adff"
+BLUE = "#81cadf"
 
 
 def label(parent, text=None, *, variable=None, size=10, color=TEXT, bold=False, family="Inter"):
@@ -58,7 +58,7 @@ class ScrollPage:
     def wheel(self, event):
         widget = event.widget
         # Leave scrolling over comboboxes and text areas to their native handlers.
-        if isinstance(widget, (ttk.Combobox, tk.Text)):
+        if isinstance(widget, (ttk.Combobox, ttk.Treeview, tk.Text)):
             return
         while widget is not None:
             if widget is self.frame:

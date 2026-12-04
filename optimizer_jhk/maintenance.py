@@ -1,12 +1,19 @@
+import csv
 import ctypes
+import io
+import shutil
+import winreg
+from threading import Event
 import os
 import subprocess
 import tkinter as tk
 from pathlib import Path
-from tkinter import messagebox, ttk
+from tkinter import ttk
 from tkinter.scrolledtext import ScrolledText
 
 from .sampling import SingleFlight
+from .cleanup import scan, clean, temp_folder
+from .widgets import MUTED, SIDE, TEXT, card, label
 
 
 REPAIR = {
@@ -35,85 +42,221 @@ def run_repair(name):
     return f"{name} · código de salida {run.returncode}\n\n" + raw.decode(encoding, "replace").strip()
 
 
-def maintenance_window(root):
-    existing = root.children.get("maintenance")
-    if existing:
-        existing.lift()
-        return
-    win = tk.Toplevel(root, name="maintenance")
-    win.title("Mantenimiento · optimizer.JHK")
-    tabs = ttk.Notebook(win)
-    tabs.pack(fill="both", expand=True, padx=10, pady=10)
-    panels = ttk.Frame(tabs, padding=14)
-    repairs = ttk.Frame(tabs, padding=14)
-    tabs.add(panels, text="Herramientas de Windows")
-    tabs.add(repairs, text="Reparar Windows")
-    targets = {
-        "Windows Update · buscar, descargar e instalar": "ms-settings:windowsupdate",
-        "Almacenamiento · analizar y limpiar temporales": "ms-settings:storagesense",
-        "Modo Juego": "ms-settings:gaming-gamemode",
-        "Aplicaciones de inicio": "ms-settings:startupapps",
-        "Aplicaciones de la carpeta Inicio": "shell:startup",
-        "Papelera · revisar contenido": "shell:RecycleBinFolder",
-        "Planes de energía": "powercfg.cpl",
-        "Procesos · Administrador de tareas": "Taskmgr.exe",
-        "Programador de tareas": "taskschd.msc",
-        "Servicios": "services.msc",
-    }
+GROUPS = {
+    "Almacenamiento": ("Limpiar temporales antiguos", "Espacio y temporales", "Papelera"),
+    "Sistema": ("Windows Update", "Modo Juego", "Planes de energía", "Procesos"),
+    "Inicio y servicios": ("Programas de inicio", "Carpeta Inicio", "Tareas programadas", "Servicios"),
+    "Integridad": tuple(REPAIR),
+}
 
-    def launch(target):
+
+def read_tool(name, cancel):
+    if name == "Espacio y temporales":
+        drive = system_dir().anchor
+        disk = shutil.disk_usage(drive)
+        folder = Path(os.environ['TEMP'])
+        count = total = skipped = 0
+        with os.scandir(folder) as entries:
+            for item in entries:
+                if cancel.is_set():
+                    break
+                try:
+                    if item.is_file(follow_symlinks=False):
+                        total += item.stat(follow_symlinks=False).st_size
+                        count += 1
+                except OSError:
+                    skipped += 1
+        return (f"{drive} · {disk.free/2**30:.1f} GiB libres de {disk.total/2**30:.1f} GiB"
+                f"\n\nTemporales del usuario · {count} archivos en el nivel superior, {total/2**20:.1f} MiB."
+                f"\nArchivos sin acceso · {skipped}")
+    if name == "Papelera":
+        class BinInfo(ctypes.Structure):
+            _pack_ = 1
+            _fields_ = [("size", ctypes.c_uint32), ("bytes", ctypes.c_int64), ("items", ctypes.c_int64)]
+        info = BinInfo()
+        info.size = ctypes.sizeof(info)
+        code = ctypes.windll.shell32.SHQueryRecycleBinW(None, ctypes.byref(info))
+        if code < 0:
+            raise OSError("Windows no pudo consultar la papelera.")
+        return f"{info.items} elementos en la papelera · {info.bytes/2**20:.1f} MiB"
+    if name == "Windows Update":
+        from .intelligence import windows_status
+        data = windows_status(cancel)
+        count = data.get("updates")
+        restart = data.get("restart")
+        return (f"Actualizaciones asignadas pendientes (catálogo local) · {count if type(count) is int else 'Sin lectura'}"
+                f"\nReinicio pendiente · { {True:'Sí', False:'No'}.get(restart, 'Sin lectura')}")
+    if name == "Modo Juego":
         try:
-            if target.startswith("shell:"):
-                subprocess.Popen([str(system_dir().parent / "explorer.exe"), target])
-            else:
-                os.startfile(target if target.startswith("ms-settings:") else str(system_dir() / target))
-        except OSError as exc:
-            messagebox.showerror("Windows", str(exc), parent=win)
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\GameBar") as key:
+                enabled = winreg.QueryValueEx(key, "AutoGameModeEnabled")[0]
+        except FileNotFoundError:
+            return "Windows utiliza la configuración predeterminada para esta cuenta."
+        return "Modo Juego · " + {0: "Desactivado", 1: "Activado"}.get(enabled, "Valor desconocido")
+    if name == "Carpeta Inicio":
+        path = ctypes.create_unicode_buffer(260)
+        if ctypes.windll.shell32.SHGetFolderPathW(None, 7, None, 0, path) != 0:
+            raise OSError("Carpeta Inicio no disponible.")
+        return "\n".join(sorted(p.name for p in Path(path.value).iterdir()
+                                 if p.name.lower() != "desktop.ini")) or "La carpeta Inicio está vacía."
+    if name == "Servicios":
+        import psutil
+        lines = []
+        for service in psutil.win_service_iter():
+            if cancel.is_set():
+                break
+            try:
+                lines.append(f"{service.display_name()} · {service.status()}")
+            except psutil.Error:
+                continue
+        return "\n".join(sorted(lines)) or "Sin servicios legibles."
+    commands = {"Planes de energía": ("powercfg.exe", "/list"),
+                "Tareas programadas": ("schtasks.exe", "/query", "/fo", "csv", "/nh")}
+    program, *args = commands[name]
+    result = subprocess.run([str(system_dir()/program), *args], capture_output=True,
+                            timeout=15, creationflags=subprocess.CREATE_NO_WINDOW, check=True)
+    data = result.stdout.decode("oem", "replace").strip()
+    if name == "Tareas programadas":
+        return "\n".join(" · ".join(row) for row in csv.reader(io.StringIO(data)) if row) or "Sin tareas visibles."
+    return data or "Windows no devolvió datos."
 
-    for title, target in targets.items():
-        ttk.Button(panels, text=title, command=lambda t=target: launch(t)).pack(fill="x", pady=2)
-    selected = tk.StringVar(value=next(iter(REPAIR)))
-    choices = ttk.Combobox(repairs, textvariable=selected, values=list(REPAIR), state="readonly")
-    choices.pack(fill="x")
-    output = ScrolledText(repairs, width=68, height=15, wrap="word")
-    output.pack(fill="both", expand=True, pady=8)
-    running = None
 
-    def display(text):
+def build_maintenance(parent, navigate):
+    panel, inner = card(parent, "Herramientas", "Selecciona una tarea")
+    panel.pack(fill="x", pady=(0, 8))
+    group = tk.StringVar(value=next(iter(GROUPS)))
+    task = tk.StringVar(value=GROUPS[group.get()][0])
+    for title, variable, values in (("Área", group, tuple(GROUPS)), ("Tarea", task, GROUPS[group.get()])):
+        label(inner, title, color=MUTED, size=9)
+        box = ttk.Combobox(inner, values=values, textvariable=variable, state="readonly")
+        box.pack(fill="x", pady=(0, 8))
+        if variable is group:
+            category = box
+    actions = tk.Frame(inner, bg=inner["bg"])
+    actions.pack(fill="x")
+    answer, content = card(parent, "Resultado", "")
+    answer.pack(fill="x")
+    state = tk.StringVar(value="Elige una tarea para ver su resultado aquí.")
+    label(content, variable=state, color=MUTED)
+    output = ScrolledText(content, width=1, height=12, wrap="word", bg=SIDE, fg=TEXT,
+                          relief="flat", padx=10, pady=8, state="disabled", font=("Segoe UI",10))
+    output.pack(fill="both", expand=True)
+    job = token = None
+    repairing = False
+    plan = None
+    cancel = Event()
+
+    def show(text):
+        output.configure(state="normal")
         output.delete("1.0", "end")
         output.insert("1.0", text)
+        output.configure(state="disabled")
+
+    def changed(*_):
+        nonlocal plan
+        plan = None
+        confirm.configure(text="Confirmar")
+        discard.pack_forget()
+        confirm.pack_forget()
+        action.pack(side="left")
+        name = task.get()
+        state.set("Selecciona Consultar para obtener una lectura." if name not in REPAIR else
+                  "SFC y DISM requieren abrir JHK como administrador.")
+        action.configure(text="Revisar operación" if name in REPAIR else
+                         "Ver procesos" if name == "Procesos" else
+                         "Ver inicio" if name == "Programas de inicio" else "Consultar")
+        show("")
+
+    def choose(_event):
+        box.configure(values=GROUPS[group.get()])
+        task.set(GROUPS[group.get()][0])
+        changed()
 
     def poll():
-        nonlocal running
-        result = running.take()
+        nonlocal job, token, repairing, plan
+        token = None
+        result = job.take()
         if result is None:
-            win.after(250, poll)
+            token = parent.after(180, poll)
             return
         data, error = result
-        display(error or data)
-        running.close()
-        running = None
-        button.state(["!disabled"])
-        choices.configure(state="readonly")
-
-    def execute():
-        nonlocal running
-        action = selected.get()
-        if running or not messagebox.askokcancel(action, "Ejecutar " + " ".join(REPAIR[action]) + " en este equipo?", parent=win):
-            return
-        running = SingleFlight(lambda: run_repair(action))
-        running.request()
-        choices.configure(state="disabled")
-        button.state(["disabled"])
-        display("Operación en curso. Windows puede tardar varios minutos.")
-        win.after(250, poll)
-
-    def close():
-        if running:
-            messagebox.showinfo("Operación en curso", "Espera el resultado de Windows para cerrar esta ventana.", parent=win)
+        job.close()
+        job = None
+        repairing = False
+        for selector in (box, category):
+            selector.configure(state="readonly")
+        action.state(["!disabled"])
+        state.set(task.get() + (" · consulta fallida" if error else " · finalizado"))
+        if not error and isinstance(data, list):
+            plan = data
+            size = sum(item.identity[2] for item in plan)
+            state.set(f"{len(plan)} archivos .tmp de más de 7 días · {size/2**20:.2f} MiB")
+            show("\n".join(item.name for item in plan) or "No hay archivos que cumplan los criterios.")
+            if plan:
+                action.pack_forget()
+                confirm.configure(text="Eliminar definitivamente")
+                confirm.pack(side="left")
+                discard.pack(side="left", padx=6)
         else:
-            win.destroy()
+            show(error or data)
 
-    button = ttk.Button(repairs, text="Ejecutar", command=execute)
-    button.pack(anchor="w")
-    win.protocol("WM_DELETE_WINDOW", close)
+    def run():
+        nonlocal job, repairing, token, plan
+        if job:
+            return
+        name = task.get()
+        approved = plan
+        plan = None
+        repairing = name in REPAIR or bool(approved)
+        cancel.clear()
+        def work():
+            if name == "Limpiar temporales antiguos":
+                folder = temp_folder()
+                if approved is None:
+                    return scan(folder)
+                count, size, skipped = clean(folder, approved)
+                return f"Eliminados: {count} · Tamaño lógico: {size/2**20:.2f} MiB · Omitidos: {skipped}"
+            return run_repair(name) if name in REPAIR else read_tool(name, cancel)
+        job = SingleFlight(work)
+        job.request()
+        discard.pack_forget()
+        confirm.pack_forget()
+        action.pack(side="left")
+        action.state(["disabled"])
+        for selector in (box, category):
+            selector.configure(state="disabled")
+        state.set(f"{name} · en curso")
+        show("Windows está procesando la solicitud.")
+        token = parent.after(150, poll)
+
+    def select():
+        name = task.get()
+        if name in ("Procesos", "Programas de inicio"):
+            navigate("Procesos" if name == "Procesos" else "Inicio")
+        elif name in REPAIR:
+            action.pack_forget()
+            state.set("Confirma para ejecutar este comando en tu equipo.")
+            show(" ".join(REPAIR[name]))
+            confirm.pack(side="left")
+            discard.pack(side="left", padx=6)
+        else:
+            run()
+
+    action = ttk.Button(actions, text="Consultar", command=select, style="Accent.TButton")
+    action.pack(side="left")
+    confirm = ttk.Button(actions, text="Confirmar", command=run)
+    discard = ttk.Button(actions, text="Cancelar", command=changed)
+    category.bind("<<ComboboxSelected>>", choose)
+    box.bind("<<ComboboxSelected>>", changed)
+    def can_close():
+        if repairing:
+            navigate("Mantenimiento")
+            state.set("Espera a que Windows termine la operación antes de cerrar JHK.")
+            return False
+        cancel.set()
+        if token is not None:
+            parent.after_cancel(token)
+        if job:
+            job.close()
+        return True
+    return can_close

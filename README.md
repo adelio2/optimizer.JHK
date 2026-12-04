@@ -1,18 +1,32 @@
 # optimizer.JHK
 
-Monitor local de recursos de solo lectura. La versión portátil 0.2 incluye Python y Tk para Windows x64. Extrae la carpeta completa del ZIP y abre `optimizer.JHK.exe` junto a su carpeta `_internal`.
+Aplicación de diagnóstico y mantenimiento local para Windows x64. Abre el ejecutable portátil de la versión 0.9.0.
 
-El panel muestra RAM ocupada, disponible y comprometida, tiempo de CPU ocupado, espacio libre en la unidad del programa y RAM del monitor. La CPU aparece a partir de dos lecturas. La actualización automática es optativa y espera tres segundos después de cada consulta. **Consultar procesos** obtiene los ocho procesos accesibles con mayor memoria residente en ese instante. El contador de omitidos incluye procesos cerrados durante la lectura y procesos protegidos. La memoria residente puede incluir páginas compartidas.
+- **Equipo** muestra la RAM disponible y el espacio libre. Desde cada lectura se accede a procesos o mantenimiento.
+- **Procesos** permite ordenar por RAM o CPU, buscar un programa y revisar sus datos antes de detenerlo o reiniciarlo.
+- **Inicio** muestra el registro Run de la cuenta y permite restaurar entradas desactivadas con la aplicación.
+- **Mantenimiento** permite revisar y eliminar con confirmación archivos .tmp de más de siete días de la carpeta temporal local del usuario. También muestra consultas de almacenamiento, sistema, inicio y servicios dentro de la aplicación, junto con las verificaciones o reparaciones SFC y DISM. La reparación requiere permisos de administrador y confirmación.
+
+En ventanas estrechas, el botón **Menú** abre las mismas secciones. Análisis muestra progreso y permite cancelar. Informe presenta las lecturas por secciones y permite copiarlas al portapapeles.
 
 ## Desarrollo
 
-Con Python 3.11 o posterior y Tkinter, abre la carpeta del proyecto en Visual Studio Code. Ejecuta `python -B start.py` para abrir el panel o `python -B start.py --read-only` para obtener una muestra en JSON.
+Desde Visual Studio Code, abre la carpeta del proyecto. En la terminal de PowerShell:
 
-Las pruebas de lógica se ejecutan con `python -B -m unittest discover -s tests`. La prueba de interfaz se ejecuta con `python -B tests/ui_smoke.py`. Los datos de prueba residen en `tests/`.
+```powershell
+.\.venv\Scripts\python.exe -B monitor.pyw
+```
+
+En un entorno nuevo crea el entorno virtual con `py -m venv .venv` e instala las dependencias de `requirements.txt`. Ejecuta las pruebas con `python -B -m unittest discover -s tests` y `python -B tests/ui_smoke.py` usando ese entorno.
 
 ## Compilación
 
-Desde la raíz del proyecto, en un entorno de desarrollo Windows x64 con PyInstaller 6.22.3, ejecuta `python -m PyInstaller --onedir --windowed --noupx --name optimizer.JHK --specpath build monitor.pyw`. La carpeta portátil se genera en `dist/`.
+Con PyInstaller instalado en el entorno de desarrollo, ejecuta desde la raíz:
+
+```powershell
+$icono = (Resolve-Path optimizer_jhk/jhk.ico).Path
+python -m PyInstaller --onefile --windowed --noupx --icon $icono --add-data "$icono;optimizer_jhk" --exclude-module matplotlib --exclude-module numpy --exclude-module resvg_py --name optimizer.JHK-0.9.0-portable --distpath dist/portable --workpath build/onefile-0.9.0 --specpath build monitor.pyw
+```
 
 ## Licencia y publicación
 

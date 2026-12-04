@@ -72,6 +72,112 @@ def main():
             assert app.columns == 1
             assert all(int(widget.grid_info()["column"]) == 0 for widget in app.cards)
 
+            from tkinter import ttk
+            from tkinter.font import Font
+
+            def controls(parent):
+                for widget in parent.winfo_children():
+                    yield widget
+                    yield from controls(widget)
+
+            tabs = app.workspace.tabs
+            original_scale = root.tk.call("tk", "scaling")
+            root.deiconify()
+            for scale, width in ((1.333, 520), (2.0, 640), (1.333, 1050)):
+                root.tk.call("tk", "scaling", scale)
+                root.geometry(f"{width}x600")
+                tabs.select(3)
+                root.update()
+                assert app.workspace.compact == (width < 850)
+                assert not any(isinstance(w, tk.Toplevel) for w in root.winfo_children())
+                page = root.nametowidget(tabs.select())
+                links = [w for w in controls(page) if isinstance(w, ttk.Button) and w.winfo_ismapped()]
+                assert [link["text"] for link in links] == ["Consultar"]
+                for link in links:
+                    font = Font(root, font=ttk.Style(root).lookup("TButton", "font"))
+                    assert link.winfo_width() >= font.measure(link["text"]) + 10, link["text"]
+            from optimizer_jhk.cleanup import Candidate
+            previews = [Candidate("cache.tmp", (1, 1, 100, 0))]
+            with patch("optimizer_jhk.maintenance.temp_folder", return_value=Path("build")), \
+                 patch("optimizer_jhk.maintenance.scan", return_value=previews), \
+                 patch("optimizer_jhk.maintenance.clean", return_value=(1,100,0)) as clean:
+                buttons = [w for w in controls(page) if isinstance(w, ttk.Button)]
+                confirm = next(w for w in buttons if w["text"] == "Confirmar")
+                discard = next(w for w in buttons if w["text"] == "Cancelar")
+                links[0].invoke()
+                pump_until(root, confirm.winfo_ismapped)
+                clean.assert_not_called()
+                discard.invoke()
+                root.update()
+                clean.assert_not_called()
+                links[0].invoke()
+                pump_until(root, confirm.winfo_ismapped)
+                confirm.invoke()
+                pump_until(root, lambda: links[0].instate(["!disabled"]))
+                clean.assert_called_once_with(Path("build"), previews)
+            root.tk.call("tk", "scaling", original_scale)
+            with patch("optimizer_jhk.premium_services.ProcessManagerService.sample", return_value=[]):
+                tabs.select(0)
+                root.update()
+                app.process_link.invoke()
+                root.update()
+                assert tabs.index("current") == 1 and hasattr(app.premium, "table")
+                live = app.premium
+                live.process_result([dict(key=(8,1), name="Editor", ram=200*2**20, cpu=4.0, exe="", status="running"),
+                                     dict(key=(9,2), name="Notas", ram=30*2**20, cpu=6.0, exe="", status="running")])
+                assert live.leaders["ram"][1].get() == "Editor" and live.leaders["cpu"][1].get() == "Notas"
+                editor, notes = live.table.get_children()
+                live.table.selection_set(editor)
+                with patch.object(live.table, "item", side_effect=AssertionError("Reescritura al ordenar")):
+                    live.sort_by("ram")
+                    assert live.table.get_children() == (notes, editor)
+                    live.sort_by("ram")
+                    assert live.table.get_children() == (editor, notes)
+                    live.sort_by("cpu")
+                    assert live.table.get_children() == (notes, editor)
+                    assert live.table.selection() == (editor,)
+                live.high_only.set(True)
+                live.render()
+                assert len(live.table.get_children()) == 1
+                live.query.set("inexistente")
+                assert not live.table.get_children() and live.proc_buttons[0].instate(["disabled"])
+                buttons = [w["text"] for w in controls(app.page.body) if isinstance(w, ttk.Button)]
+                assert "Rendimiento" in buttons and "Ver detalles" not in buttons
+                with patch("optimizer_jhk.ui.list_startup", return_value=[]) as read:
+                    tabs.select(2)
+                    root.update()
+                    read.assert_called_once()
+                tabs.select(0)
+                root.update()
+
+            from optimizer_jhk.intelligence import Analysis
+            def delayed(cancel, progress):
+                progress("Probando cancelación")
+                cancel.wait(1)
+                return Analysis((), (), "Hora de prueba")
+            with patch("optimizer_jhk.health_view.Analyzer.collect", side_effect=delayed):
+                tabs.select(4)
+                root.update()
+                assert app.health.worker.busy
+                app.health.stop.invoke()
+                pump_until(root, lambda: not app.health.worker.busy)
+                assert "cancelado" in app.health.status.get()
+            with patch("optimizer_jhk.health_view.Analyzer.collect", return_value=Analysis((), (), "Prueba")):
+                app.health.start()
+                pump_until(root, lambda: not app.health.worker.busy)
+                assert app.health.result.timestamp == "Prueba"
+            with patch("optimizer_jhk.report.collect_report", return_value=("Prueba", [("Sistema", [("CPU", "Muestra")])])):
+                tabs.select(5)
+                root.update()
+                pump_until(root, lambda: not app.report.worker.busy)
+                assert "CPU · Muestra" in app.report.text
+                with patch.object(app.report.parent, "clipboard_clear"), patch.object(app.report.parent, "clipboard_append") as copy:
+                    app.report.copy_button.invoke()
+                    copy.assert_called_once_with(app.report.text)
+            assert not any(isinstance(w, tk.Toplevel) for w in root.winfo_children())
+            tabs.select(0)
+            root.update()
+
             # A blocked reader must not block the Tk event loop or spawn another reader.
             fake.gate.clear()
             app.read_button.invoke()
@@ -81,8 +187,8 @@ def main():
             root.after(70, fake.gate.set)
             pump_until(root, lambda: not app.worker.busy)
             assert heartbeat and fake.calls == 1
-            assert app.values["cpu"].get() == "25.0 %"
-            assert app.values["own"].get() == "20.0 MiB"
+            assert set(app.values) == {"ram", "disk"}
+            assert app.values["disk"].get() == "60.0 GiB"
             assert app.read_button.instate(["!disabled"])
             assert app.refresh_token is None
 
@@ -91,10 +197,9 @@ def main():
             app.show(partial)
             assert app.values["ram"].get() == "No disponible"
             assert app.values["disk"].get() == "No disponible"
-            assert app.values["cpu"].get() == "25.0 %"
             assert "lectura parcial" in app.status.get()
             app.show(replace(fake.value, cpu_percent=None, cpu_interval_seconds=None))
-            assert app.values["cpu"].get() == "Esperando intervalo"
+            assert app.values["ram"].get() != "No disponible"
 
             app.auto.set(True)
             app.auto_changed()
