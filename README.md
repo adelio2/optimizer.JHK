@@ -1,6 +1,16 @@
 # optimizer.JHK
 
-Aplicación de diagnóstico y mantenimiento local para Windows x64. Abre el ejecutable portátil de la versión 1.0.0-rc11.
+Aplicación de diagnóstico y mantenimiento local para Windows x64. La versión portátil se abre directamente y lleva Python incluido.
+
+## Descargar para Windows
+
+1. Abre [Descargas oficiales en GitHub Releases](https://github.com/adelio2/optimizer.JHK/releases).
+2. Elige la versión que quieras probar y despliega **Assets** (archivos de la versión).
+3. Descarga el archivo que termina en **-portable.exe** y ábrelo en tu PC. Para RC11 se llama **optimizer.JHK-1.0.0-rc11-portable.exe**.
+
+Si la página está vacía o la versión solo ofrece código fuente, el ejecutable de esa versión está pendiente de publicación. **Code → Download ZIP** descarga los archivos del proyecto.
+
+## Qué puedes hacer con JHK
 
 - **Mi equipo** reúne el espacio recuperable y las posibles aplicaciones de inicio manual. La revisión, la vista previa y el resultado aparecen en la misma tarjeta.
 - **Rendimiento** reúne las métricas y el acceso a Análisis y Procesos. La tabla permite ordenar por RAM o CPU, buscar un programa y revisar sus datos antes de detenerlo o reiniciarlo.
@@ -37,16 +47,6 @@ CustomTkinter 5.2.2 proporciona la ventana, navegación y controles adaptativos.
 ## Cómo interpretar los avisos
 
 Verde **Seguro** indica consultas y ajustes de bajo impacto. Amarillo **Precaución** pide revisar archivos, programas o preferencias afectados. Rojo **Solo expertos** identifica reparaciones y limpieza de las descargas de Windows Update. Estas acciones requieren reconocer sus consecuencias antes de continuar. La etiqueta describe la acción, no certifica a la persona ni concede permisos de administrador.
-
-## Desarrollo
-
-Desde Visual Studio Code, abre la carpeta del proyecto. En la terminal de PowerShell:
-
-```powershell
-.\.venv\Scripts\python.exe -B monitor.pyw
-```
-
-En un entorno nuevo crea el entorno virtual con `py -m venv .venv` e instala las dependencias de `requirements.txt`. Ejecuta las pruebas con `python -B -m unittest discover -s tests` y `python -B tests/ui_smoke.py` usando ese entorno.
 
 ## Compilación
 
