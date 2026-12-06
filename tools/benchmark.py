@@ -9,10 +9,10 @@ from pathlib import Path
 import psutil
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from optimizer_jhk.ui import Application
+from optimizer_jhk.ui import Application, create_root
 from optimizer_jhk.premium_services import ProcessManagerService
 
-root = tk.Tk()
+root = create_root()
 app = Application(root)
 process = psutil.Process()
 results = {}

@@ -116,6 +116,7 @@ def main():
                 pump_until(root, lambda: links[0].instate(["!disabled"]))
                 clean.assert_called_once_with(Path("build"), previews, "Temporales (.tmp, 7 días)")
             home = app.home
+            assert home.optimize.cget("state") == "disabled" and ".dmp" in home.scope.get()
             tabs.select(0)
             root.update()
             group = "Temporales (.tmp, 7 días)"
@@ -124,6 +125,7 @@ def main():
                  patch("optimizer_jhk.home_review.cleanup.clean",return_value=(1,100,0,'')) as remove:
                 home.primary.invoke()
                 pump_until(root, lambda: home.job is None)
+                assert "100 B" in home.scope.get() and home.optimize.cget("state") == "normal"
                 assert "100 B" in home.title["text"]
                 home.primary.invoke()
                 assert home.primary["text"] == "Eliminar 1 archivo"

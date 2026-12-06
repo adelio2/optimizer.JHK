@@ -1,6 +1,6 @@
 # optimizer.JHK
 
-Aplicación de diagnóstico y mantenimiento local para Windows x64. Abre el ejecutable portátil de la versión 1.0.0-rc8.
+Aplicación de diagnóstico y mantenimiento local para Windows x64. Abre el ejecutable portátil de la versión 1.0.0-rc11.
 
 - **Mi equipo** reúne el espacio recuperable y las posibles aplicaciones de inicio manual. La revisión, la vista previa y el resultado aparecen en la misma tarjeta.
 - **Rendimiento** reúne las métricas y el acceso a Análisis y Procesos. La tabla permite ordenar por RAM o CPU, buscar un programa y revisar sus datos antes de detenerlo o reiniciarlo.
@@ -18,9 +18,25 @@ En **Rendimiento → Optimizar la sesión** puedes comparar paginación y activi
 
 Usa una cuenta normal para limpiar archivos propios y administrar procesos de tu sesión. Inicio modifica entradas Run de tu cuenta y puede mover accesos directos; las carpetas compartidas dependen de sus permisos. SFC y DISM requieren administrador. El cierre de procesos puede perder trabajo sin guardar.
 
-El portátil RC8 carece de firma Authenticode. SmartScreen o el antivirus pueden advertir al ejecutarlo. Comprueba su procedencia y compara el resultado de Get-FileHash en PowerShell con SHA256SUMS.txt de la misma release. Ante una discrepancia descarta la descarga.
+El portátil RC11 carece de firma Authenticode. SmartScreen o el antivirus pueden advertir al ejecutarlo. Comprueba su procedencia y compara el resultado de Get-FileHash en PowerShell con SHA256SUMS.txt de la misma release. Ante una discrepancia descarta la descarga.
 
 [Historial de cambios](CHANGELOG.md) · [Contribuir](CONTRIBUTING.md)
+
+## RC9: mantenimiento adicional
+
+En **Mi equipo**, Optimizar todo prepara una vista previa de las categorías de temporales. RAM y disco muestran disponibilidad; Inicio refleja coincidencias entre entradas Run y aplicaciones abiertas. El selector Tema guarda la apariencia para el siguiente arranque.
+
+En **Rendimiento → Herramientas**, cada limpieza se prepara por separado. Miniaturas excluye bases bloqueadas; Papelera procesa únicamente pares de archivos ordinarios de tu SID en la unidad del perfil. Chrome y Edge requieren cerrar todos sus procesos y solo se consulta Cache_Data de perfiles Default o Profile. Windows Update requiere administrador y servicios wuauserv, BITS, TrustedInstaller y DoSvc detenidos; JHK no los detiene. Se conservan descargas de los últimos siete días. Los archivos y directorios redirigidos se excluyen.
+
+La búsqueda de archivos grandes devuelve hasta 100 rutas y la de duplicados compara SHA-256 por grupos de tamaño; ambas son de lectura. Aplicaciones muestra tamaños estimados que los programas registran; Windows administra la desinstalación y puede pedir elevación. Discos consulta tipo y contadores de fiabilidad disponibles. La sugerencia de revisar fragmentación se limita a HDD.
+
+Efectos visuales modifica dos valores HKCU (MinAnimate y EnableTransparency), con copia local y restauración. El plan de ahorro depende de que Windows lo ofrezca. Para cambiar entre perfiles de JHK restaura primero el anterior. La revisión semanal crea una tarea interactiva de usuario para el domingo a las 18:00 y requiere que la instalación permanezca en la misma ruta. Cada aviso permite cancelar y cada borrado requiere aprobación explícita.
+
+CustomTkinter 5.2.2 proporciona la ventana, navegación y controles adaptativos. darkdetect 0.8.0 es una dependencia de CustomTkinter. Conservamos los Canvas para gráficas y los controles ttk para tablas, selección y accesibilidad. packaging se utiliza también por CustomTkinter.
+
+## Cómo interpretar los avisos
+
+Verde **Seguro** indica consultas y ajustes de bajo impacto. Amarillo **Precaución** pide revisar archivos, programas o preferencias afectados. Rojo **Solo expertos** identifica reparaciones y limpieza de las descargas de Windows Update. Estas acciones requieren reconocer sus consecuencias antes de continuar. La etiqueta describe la acción, no certifica a la persona ni concede permisos de administrador.
 
 ## Desarrollo
 
@@ -34,20 +50,20 @@ En un entorno nuevo crea el entorno virtual con `py -m venv .venv` e instala las
 
 ## Compilación
 
-En PowerShell, desde la raíz y con Python 3.14 x64, prepara las herramientas de la RC8:
+En PowerShell, desde la raíz y con Python 3.14 x64, prepara las herramientas de la RC10:
 
 ```powershell
 py -3.14 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements-build.txt
 $icono = (Resolve-Path optimizer_jhk/jhk.ico).Path
-.\.venv\Scripts\python.exe -m PyInstaller --onefile --windowed --noupx --icon $icono --add-data "$icono;optimizer_jhk" --exclude-module matplotlib --exclude-module numpy --exclude-module resvg_py --name optimizer.JHK-1.0.0-rc8-portable --distpath dist/portable --workpath build/onefile-1.0.0-rc8 --specpath build monitor.pyw
+.\.venv\Scripts\python.exe -m PyInstaller --collect-data customtkinter --onefile --windowed --noupx --icon $icono --add-data "$icono;optimizer_jhk" --exclude-module matplotlib --exclude-module numpy --exclude-module resvg_py --name optimizer.JHK-1.0.0-rc11-portable --distpath dist/portable --workpath build/onefile-1.0.0-rc11 --specpath build monitor.pyw
 ```
 
 [Pruebas y límites conocidos](docs/VALIDATION.md) · [Arquitectura y datos locales](docs/ARCHITECTURE.md)
 
 ### Preparar la release local
 
-Ejecuta `./tools/release.ps1` desde PowerShell después de instalar las dependencias de compilación. El directorio `dist/release-1.0.0-rc8` contiene el portátil, el código fuente, la licencia y las sumas SHA-256. Al enviar la etiqueta `v1.0.0-rc8` sobre el commit validado, el flujo de Windows verifica la versión, ejecuta las pruebas y prepara un borrador de GitHub Release.
+Ejecuta `./tools/release.ps1` desde PowerShell después de instalar las dependencias de compilación. El directorio `dist/release-1.0.0-rc11` contiene el portátil, el código fuente, la licencia y las sumas SHA-256. Al enviar la etiqueta `v1.0.0-rc11` sobre el commit validado, el flujo de Windows verifica la versión, ejecuta las pruebas y prepara un borrador de GitHub Release.
 
 ## Licencia y publicación
 

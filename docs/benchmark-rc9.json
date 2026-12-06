@@ -1,0 +1,16 @@
+{
+  "reposo": {
+    "seconds": 30.0,
+    "rss_peak_MiB": 50.4,
+    "cpu_pct_one_core": 1.51,
+    "max_callback_delay_ms": 15.6
+  },
+  "rendimiento": {
+    "seconds": 30.0,
+    "rss_peak_MiB": 50.7,
+    "cpu_pct_one_core": 1.46,
+    "max_callback_delay_ms": 16.4
+  },
+  "proceso_de_prueba_MiB": 42.7,
+  "cierre": "Proceso temporal (3092): detenido\nRAM disponible del equipo: 1209 \u2192 1231 MiB"
+}

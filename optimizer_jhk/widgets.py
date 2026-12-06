@@ -12,6 +12,11 @@ ACCENT = "#83d7bb"
 BLUE = "#91bce6"
 
 
+from .appearance import LIGHT
+if LIGHT:
+    BG, SIDE, CARD, BORDER = "#eaf0f2", "#dfe8eb", "#ffffff", "#bdcdd1"
+    TEXT, MUTED, ACCENT, BLUE = "#14282f", "#405b65", "#116b55", "#255e96"
+
 def label(parent, text=None, *, variable=None, size=10, color=TEXT, bold=False, family="Segoe UI"):
     options = {"textvariable": variable} if variable is not None else {"text": text}
     widget = tk.Label(parent, bg=parent.cget("bg"), fg=color,

@@ -8,7 +8,7 @@ $release = "dist/release-$version"
 New-Item -ItemType Directory -Force $release | Out-Null
 $name = "optimizer.JHK-$version-portable"
 $icon = (Resolve-Path optimizer_jhk/jhk.ico).Path
-& $python -B -m PyInstaller --log-level WARN --onefile --windowed --noupx --icon $icon --add-data "$icon;optimizer_jhk" --exclude-module matplotlib --exclude-module numpy --exclude-module resvg_py --name $name --distpath $release --workpath "build/release-$version" --specpath build monitor.pyw
+& $python -B -m PyInstaller --log-level WARN --collect-data customtkinter --onefile --windowed --noupx --icon $icon --add-data "$icon;optimizer_jhk" --exclude-module matplotlib --exclude-module numpy --exclude-module resvg_py --name $name --distpath $release --workpath "build/release-$version" --specpath build monitor.pyw
 if ($LASTEXITCODE) { throw 'Falló PyInstaller' }
 $source = New-Item -Type Directory ("build/source-"+[guid]::NewGuid().ToString('N'))
 foreach ($dir in 'optimizer_jhk','docs','tests','tools','.github/workflows') {

@@ -71,6 +71,13 @@ class Premium:
     def button(self,parent,title,fn,locked=False):
         b=ttk.Button(parent,text=title,command=fn)
         b.pack(side="left",padx=2,pady=3)
+        advice=getattr(parent,"advice",None)
+        if advice:
+            aliases={"CSV":"Exportar CSV","Pausar":"Pausar transferencia","Reanudar":"Reanudar transferencia",
+                     "Restaurar":"Restaurar plan","Reducir prioridad CPU":"Prioridad de CPU","Prioridad normal":"Prioridad de CPU",
+                     "Cerrar grupo (0)":"Cerrar grupo","Guardar perfil de juego":"Guardar perfil","Salud del disco":"Discos y fiabilidad"}
+            topic=aliases.get(title,title)
+            advice.bind(b,topic if topic in action_help.GUIDE else parent.default_topic)
         return b
 
     def changed(self,*_):
@@ -141,6 +148,8 @@ class Premium:
         label(body,"Actividad del sistema",size=19,bold=True)
         limits=tk.Frame(body,bg=BG)
         limits.pack(fill="x")
+        limits.default_topic="Historial"
+        limits.advice=action_help.Advice(body,"Historial")
         for seconds,title in ((60,"1 min"),(300,"5 min"),(900,"15 min")):
             self.button(limits,title,lambda s=seconds:setattr(self,"window",s),seconds==900)
         self.button(limits,"CSV",self.export,True)
@@ -149,6 +158,8 @@ class Premium:
         self.disk_detail=tk.StringVar()
         self.disk_note=label(inner,variable=self.disk_detail,color=MUTED)
         self.disk_note.pack_forget()
+        inner.default_topic="Discos y fiabilidad"
+        inner.advice=action_help.Advice(inner,"Rendimiento y sensores")
         self.button(inner,"Salud del disco",self.show_disks)
         self.plot_frame=tk.Frame(body,bg=BG)
         self.plot_frame.pack(fill="x", pady=(10,0))
@@ -181,25 +192,27 @@ class Premium:
                 grid.columnconfigure(i,weight=int(i<cols),uniform="session" if i<cols else "")
             for i,panel in enumerate(panels):
                 panel.grid(row=i//cols,column=i%cols,sticky="nsew",padx=4,pady=4)
-        def actions(panel):
+        def actions(panel,topic):
             row = tk.Frame(panel,bg=CARD)
+            row.default_topic=topic
+            row.advice=action_help.Advice(panel,row.default_topic)
             row.pack(fill="x")
             return row
         def action(panel,title,fn):
             return self.button(panel,title,fn)
         disk = section("Memoria y disco","Investiga los tirones durante una carga de trabajo.")
-        row = actions(disk)
+        row = actions(disk,"Paginación")
         action(row,"Paginación",lambda:self.session_tool(pressure,""))
         action(row,"Actividad de disco",lambda:self.session_tool(disk_activity,""))
         power = section("Energía","Cambia el plan de Windows durante la sesión.")
-        row = actions(power)
+        row = actions(power,"Alto rendimiento")
         action(row,"Alto rendimiento",lambda:self.session_tool(energy,"Puede aumentar el consumo y la temperatura. ¿Activar alto rendimiento?","Alto rendimiento"))
         action(row,"Restaurar",lambda:self.session_tool(lambda:energy(True),"¿Restaurar el plan anterior?","Restaurar plan"))
         bits = section("Transferencias","Gestiona las descargas BITS de tu cuenta.")
         self.transfer_entries = {}
         self.transfer_box = ttk.Combobox(bits,state="readonly",width=15)
         self.transfer_box.pack(fill="x",pady=(0,5))
-        row = actions(bits)
+        row = actions(bits,"Descargas en segundo plano")
         action(row,"Consultar",lambda:self.session_tool(transfers,""))
         action(row,"Pausar",lambda:self.change_transfer(False))
         action(row,"Reanudar",lambda:self.change_transfer(True))
@@ -209,7 +222,7 @@ class Premium:
         self.daily_time = tk.StringVar(value="19:00")
         self.daily_box = ttk.Combobox(daily,textvariable=self.daily_name,state="readonly",width=15)
         self.daily_box.pack(fill="x",pady=(0,5))
-        row = actions(daily)
+        row = actions(daily,"Tareas programadas")
         action(row,"Consultar",self.list_daily)
         ttk.Entry(row,textvariable=self.daily_time,width=6).pack(side="left",padx=4)
         action(row,"Cambiar hora",self.move_daily)
@@ -416,15 +429,19 @@ class Premium:
         selected_card, selected_body = card(body, "Proceso seleccionado", "")
         selected_card.pack(fill="x", pady=(10,2))
         label(selected_body, variable=self.selection_note, size=10)
+        guidance=action_help.Advice(selected_body,"Procesos")
         actions = tk.Frame(selected_body, bg=CARD)
+        actions.advice, actions.default_topic=guidance,"Procesos"
         actions.pack(fill="x")
         self.proc_buttons = [self.button(actions, title, lambda r=restart:self.action_start(r))
                              for title,restart in (("Detener", False), ("Reiniciar", True))]
         priority = tk.Frame(selected_body, bg=CARD)
+        priority.advice, priority.default_topic=guidance,"Procesos y perfil de juego"
         priority.pack(fill="x")
         for title, normal in (("Reducir prioridad CPU", False), ("Prioridad normal", True)):
             self.proc_buttons.append(self.button(priority, title, lambda n=normal:self.set_priority(n)))
         group = tk.Frame(selected_body, bg=CARD)
+        group.advice, group.default_topic=guidance,"Procesos y perfil de juego"
         group.pack(fill="x")
         self.group = {}
         self.proc_buttons.append(self.button(group, "Añadir al grupo", self.add_to_group))
@@ -432,6 +449,7 @@ class Premium:
         self.group_run.state(["disabled"])
         self.button(group, "Vaciar selección", self.clear_group)
         profile = tk.Frame(selected_body, bg=CARD)
+        profile.advice, profile.default_topic=guidance,"Procesos y perfil de juego"
         profile.pack(fill="x")
         self.button(profile, "Guardar perfil de juego", self.save_game)
         self.button(profile, "Cargar perfil", self.load_game)

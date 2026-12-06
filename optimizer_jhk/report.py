@@ -96,6 +96,8 @@ class ReportView:
         bar.pack(fill="x", pady=(0, 8))
         self.refresh_button = ttk.Button(bar, text="Actualizar", command=self.refresh)
         self.refresh_button.pack(side="left")
+        from .action_help import Advice
+        Advice(bar.master,"Copiar informe")
         self.copy_button = ttk.Button(bar, text="Copiar informe", style="Accent.TButton", command=self.copy, state="disabled")
         self.copy_button.pack(side="right")
         self.status = tk.StringVar()

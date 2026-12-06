@@ -71,6 +71,10 @@ class Application:
             book.add(panel,text=title)
             setattr(self.performance,key,panel)
         self.performance.book = book
+        from .extra_ui import ExtraTools
+        extra=tk.Frame(book,bg=BG,padx=6,pady=8)
+        book.add(extra,text="Herramientas")
+        self.extra=ExtraTools(extra)
         body = self.performance.manual
         buttons = tk.Frame(body, bg=BG)
         buttons.pack(fill="x", pady=(10, 8))
@@ -111,6 +115,7 @@ class Application:
         outer, inner = card(startup_page.body, "Tu sesión", "Programas que se abren al entrar en Windows")
         outer.pack(fill="x", pady=8)
         label(inner, "Selecciona una entrada para revisar su origen y el efecto del cambio.", color=MUTED)
+        startup_advice = action_help.Advice(inner,"Programas de inicio")
         actions = tk.Frame(inner, bg=CARD)
         actions.pack(fill="x", pady=(0, 8))
         ttk.Button(actions, text="Actualizar lista", command=self.read_startup).pack(side="left")
@@ -151,6 +156,8 @@ class Application:
                      width=4, state="readonly").pack(side="left")
         self.delay_button = ttk.Button(timing, text="Aplazar tarea (min)", command=self.delay_task, state="disabled")
         self.delay_button.pack(side="left")
+        for widget,key in ((self.disable_button,"Inicio manual"),(self.restore_button,"Reactivar inicio"),(self.delay_button,"Programar inicio")):
+            startup_advice.bind(widget,key)
         self.startup_box.bind("<<TreeviewSelect>>", self.startup_selected)
         self.startup_entries = []
         self.startup_list = tk.StringVar(value="Esperando la lectura del registro.")
@@ -232,6 +239,13 @@ class Application:
                         borderwidth=0, lightcolor=ACCENT, darkcolor=ACCENT)
         style.configure("Disk.Horizontal.TProgressbar",background=BLUE,lightcolor=BLUE,darkcolor=BLUE)
         style.configure("Vertical.TScrollbar", background=BORDER, troughcolor=BG, arrowcolor=MUTED)
+        from .appearance import LIGHT
+        if LIGHT:
+            style.configure("TButton",background="#d7e3e6",foreground=TEXT)
+            style.map("TButton",background=[("disabled",BG),("active","#c0d6db")],foreground=[("disabled",MUTED)])
+            style.configure("Treeview.Heading",background=BORDER,foreground=TEXT)
+            style.map("Treeview",background=[("selected","#c0dadc")],foreground=[("selected",TEXT)])
+
 
     def reflow(self, event=None):
         width = event.width if event is not None else self.grid.winfo_width()
@@ -311,7 +325,12 @@ class Application:
         self.disk_meter["value"] = 0
 
     def show(self, snapshot):
+        from .appearance import level
         memory = snapshot.memory
+        for key,pct in (("RAM",100-memory.used_percent if memory else None),
+                        ("Disco",100*snapshot.disk[1].free/snapshot.disk[1].total if snapshot.disk and snapshot.disk[1].total else None)):
+            name,color = level(pct)
+            self.home.lamps[key].configure(text=f"● {key}: {name}",fg=color)
 
         messages = []
         missing = []
@@ -401,6 +420,7 @@ class Application:
                 if self.home.apps is not None and not self.home.job:
                     self.home.apps = None
                     self.home.plan.clear()
+                    self.home.describe_scope()
                     self.home.reset_details()
                     self.home.title.configure(text="Inicio actualizado",fg="#92d5ae")
                     self.home.note.configure(text=f"{entry.name} · cambio verificado. Revisa el equipo para actualizar las lecturas.")
@@ -464,7 +484,7 @@ class Application:
             self.startup_work(entry)
 
     def close(self):
-        if getattr(self.premium, "action", None):
+        if self.extra.applying or getattr(self.premium, "action", None):
             messagebox.showinfo("Operación en curso", "Espera a que termine la operación antes de salir.", parent=self.root)
             return
         if self.home.applying:
@@ -476,6 +496,7 @@ class Application:
             self.startup_job.close()
         if self.startup_token is not None:
             self.root.after_cancel(self.startup_token)
+        self.extra.cancel.set()
         self.home.close()
         self.closed = True
         self.premium.close()
@@ -487,7 +508,23 @@ class Application:
         self.root.destroy()
 
 
+def create_root():
+    import customtkinter as ctk
+    from .appearance import LIGHT
+    ctk.set_appearance_mode('light' if LIGHT else 'dark')
+    ctk.AppearanceModeTracker.update_loop_interval = 1000
+    ctk.ScalingTracker.update_loop_interval = 400
+    return ctk.CTk()
+
+
 def launch():
-    root = tk.Tk()
-    Application(root)
+    root = create_root()
+    app=Application(root)
+    if "--weekly-review" in sys.argv:
+        def scheduled():
+            if action_help.confirm(root,"Programar revisión semanal","Aviso semanal: ¿preparar la vista previa ahora?"):
+                app.home.optimize_all()
+            else:
+                app.close()
+        root.after(250,scheduled)
     root.mainloop()

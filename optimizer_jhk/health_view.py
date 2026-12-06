@@ -52,6 +52,8 @@ class HealthView:
         self.result = None
         summary, inner = card(win, "Salud del equipo", "")
         summary.pack(fill="x", pady=(0,8))
+        from .action_help import Advice
+        Advice(inner,"Salud del equipo")
         self.score = label(inner, "Pendiente de análisis", color=TEXT, size=18, bold=True)
         self.status = tk.StringVar(value="Fuentes locales de Windows")
         label(inner, variable=self.status, color=MUTED)

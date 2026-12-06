@@ -1,3 +1,11 @@
+# Validación RC9
+
+En Windows 11 x64 pasaron 75 pruebas unitarias y la prueba de interfaz. Los casos nuevos cubren rutas y exclusiones de caché, archivos modificados y enlaces duros, papelera, navegador activo, permisos de Windows Update, búsqueda, indicación de RAM y disco, efectos HKCU, planes de energía, aplicaciones, SMART y generación de la solicitud semanal. Registro, servicios y energía se probaron con sustitutos para preservar la configuración del usuario.
+
+El benchmark local de 30 segundos por escenario registró 50,4 MiB de RSS máximo en reposo frente a 43,7 MiB en RC8 (+15,3 %) y 50,7 frente a 44,3 MiB en Rendimiento (+14,4 %). CPU media respecto a un núcleo: 1,51 % y 1,46 % frente a 0,26 % y 0,94 %. Mediciones del proceso Python, con carga del sistema variable y cinco segundos de calentamiento. [RC8](benchmark-rc8.json) · [RC9](benchmark-rc9.json).
+
+Pendiente: validar instalación de la tarea, ejecución a la hora prevista y operaciones elevadas en una VM con recursos controlados. La cobertura SMART depende del controlador.
+
 # Validación de la RC6
 
 Entorno de referencia: Windows 11 x64, Python 3.14.3 y Tkinter. La versión portátil utiliza las dependencias de requirements-build.txt.

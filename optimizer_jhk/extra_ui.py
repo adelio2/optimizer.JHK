@@ -1,0 +1,128 @@
+from threading import Event
+from pathlib import Path
+import tkinter as tk
+from tkinter import ttk, filedialog
+from tkinter.scrolledtext import ScrolledText
+import customtkinter as ctk
+from . import extra_files as files, windows_options as win, action_help
+from .session_tools import energy
+from .sampling import SingleFlight
+from .widgets import CARD, TEXT, MUTED, label
+from .preview import PreviewPages
+
+LARGE="Archivos grandes"
+DUP="Duplicados"
+ACTIONS={
+    "Aplicaciones por tamaño": (win.installed,False),
+    "Abrir desinstalador de Windows": (win.uninstall_settings,True),
+    "Discos y fiabilidad": (win.disks,False),
+    "Reducir efectos visuales": (win.effects,True),
+    "Restaurar efectos visuales": (lambda:win.effects(True),True),
+    "Plan de ahorro": (lambda:energy(saver=True),True),
+    "Restaurar plan": (lambda:energy(True),True),
+    "Programar revisión semanal": (win.weekly,True),
+    "Cancelar revisión semanal": (lambda:win.weekly(True),True),
+}
+
+class ExtraTools:
+    def __init__(self,parent):
+        self.parent=parent
+        self.job=None
+        self.cancel=Event()
+        self.plan=None
+        self.applying=False
+        label(parent,"Herramientas avanzadas",size=18,bold=True)
+        self.choice=ttk.Combobox(parent,state="readonly",values=(*files.CACHES,LARGE,DUP,*ACTIONS))
+        self.choice.current(0)
+        self.choice.pack(fill="x")
+        self.choice.bind("<<ComboboxSelected>>",lambda _:self.reset())
+        self.advice=action_help.Advice(parent,"Vista previa")
+        bar=tk.Frame(parent,bg=parent.cget("bg"))
+        bar.pack(fill="x",pady=8)
+        self.button=ctk.CTkButton(bar,text="Consultar",command=self.start)
+        self.button.pack(side="left")
+        self.stop=ttk.Button(bar,text="Cancelar consulta",command=self.cancel.set)
+        self.status=tk.StringVar()
+        label(parent,variable=self.status,color=MUTED)
+        self.output=ScrolledText(parent,height=9,bg=CARD,fg=TEXT,wrap="word",state="disabled")
+        self.output.pack(fill="x")
+        self.pages=PreviewPages(parent,self.show)
+        self.reset()
+
+    def show(self,text):
+        self.output.configure(state="normal")
+        self.output.delete("1.0","end")
+        self.output.insert("1.0",text)
+        self.output.configure(state="disabled")
+
+    def reset(self):
+        self.plan=None
+        kind=self.choice.get()
+        self.advice.show("Vista previa" if kind in files.CACHES else kind)
+        if kind in files.CACHES:
+            self.advice.note.configure(text=f"Primero se enumeran archivos. Si luego confirmas: {action_help.GUIDE[kind][0]}")
+        self.button.configure(text="Preparar vista previa" if kind in files.CACHES else "Revisar acción" if ACTIONS.get(kind,(None,False))[1] else "Consultar")
+        self.status.set("Requiere administrador. No detiene servicios." if kind==files.UPDATE else "")
+        self.pages.reset(())
+
+    def start(self):
+        if self.job:
+            return
+        kind=self.choice.get()
+        self.cancel.clear()
+        self.applying=False
+        if kind in files.CACHES:
+            if self.plan is None:
+                fn=lambda:files.inventory(kind,self.cancel)
+            else:
+                rows=self.plan
+                if not action_help.confirm(self.parent,kind,f"{len(rows)} archivos seleccionados"):
+                    return
+                self.applying=True
+                self.plan=None
+                fn=lambda:files.apply_cache(kind,rows,self.cancel)
+        elif kind in (LARGE,DUP):
+            folder=filedialog.askdirectory(parent=self.parent)
+            if not folder:
+                return
+            fn=lambda:files.inspect_files(Path(folder),self.cancel,kind==DUP)
+        else:
+            fn,change=ACTIONS[kind]
+            if change and not action_help.confirm(self.parent,kind,kind):
+                return
+            self.applying=change
+        self.choice.configure(state="disabled")
+        self.button.configure(state="disabled")
+        if not self.applying:
+            self.stop.pack(side="left",padx=5)
+        self.status.set("Trabajando…")
+        self.job=SingleFlight(fn,finish_on_exit=self.applying)
+        self.job.request()
+        self.parent.after(120,self.poll)
+
+    def poll(self):
+        reply=self.job.take()
+        if reply is None:
+            self.parent.after(120,self.poll)
+            return
+        self.job.close()
+        self.job=None
+        self.applying=False
+        self.choice.configure(state="readonly")
+        self.button.configure(state="normal")
+        self.stop.pack_forget()
+        result,error=reply
+        self.reset()
+        if error or self.cancel.is_set():
+            self.status.set(error or "Consulta cancelada.")
+        elif isinstance(result,list) and result:
+            self.plan=result
+            self.advice.show(self.choice.get())
+            groups={}
+            for path,item,_ in result:
+                groups.setdefault(path.parent,[]).append(item)
+            self.pages.reset(groups.items())
+            self.status.set(f"{len(result)} archivos · {sum(r[1].identity[2] for r in result)/2**20:.1f} MiB")
+            self.button.configure(text="Revisar eliminación")
+        else:
+            self.show(result if isinstance(result,str) else "Sin candidatos compatibles.")

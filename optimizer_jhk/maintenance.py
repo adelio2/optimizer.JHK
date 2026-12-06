@@ -138,6 +138,7 @@ def build_maintenance(parent, navigate):
         box.pack(fill="x")
         if col == 0:
             category = box
+    advice = action_help.Advice(inner,"Vista previa")
     options = tk.Frame(inner, bg=inner["bg"])
     selected = {name: tk.BooleanVar(value=i == 0) for i, name in enumerate(CATEGORIES)}
     for name, variable in selected.items():
@@ -175,6 +176,7 @@ def build_maintenance(parent, navigate):
         confirm.pack_forget()
         action.pack(side="left")
         name = task.get()
+        advice.show("Vista previa" if name=="Limpiar temporales antiguos" else name)
         options.pack_forget()
         if name == "Limpiar temporales antiguos":
             options.pack(fill="x", before=actions)
@@ -221,6 +223,7 @@ def build_maintenance(parent, navigate):
             state.set("Revisa la lista antes de confirmar la eliminación definitiva.")
             pages.reset(plan.values(),"\n".join(lines))
             if plan:
+                advice.show("Limpiar temporales antiguos")
                 action.pack_forget()
                 count = sum(len(items) for _,items in plan.values())
                 confirm.configure(text=f"Eliminar {count} " + ("archivo" if count==1 else "archivos"))

@@ -55,11 +55,27 @@ class HomeReview:
         self.inner.pack(fill="both", expand=True)
         self.title = label(self.inner, "Revisa tu equipo", size=21, bold=True)
         self.note = label(self.inner, "Comprueba cuánto espacio puedes recuperar y qué aplicaciones de inicio están abiertas.", color=MUTED)
+        self.advice = action_help.Advice(self.inner,"Revisar mi equipo")
         self.progress = ttk.Progressbar(self.inner, mode="indeterminate")
         self.details = tk.Frame(self.inner, bg=CARD)
         self.details.pack(fill="x")
         self.buttons = tk.Frame(self.inner, bg=CARD)
         self.buttons.pack(fill="x", pady=(5,0))
+        import customtkinter as ctk
+        self.lamps = {}
+        lights = tk.Frame(self.inner,bg=CARD)
+        lights.pack(fill="x",before=self.buttons)
+        for key in ("RAM","Disco","Inicio"):
+            lamp = tk.Label(lights,text=f"● {key}: sin lectura",fg=MUTED,bg=CARD)
+            lamp.pack(side="left",padx=4)
+            self.lamps[key] = lamp
+        self.scope = tk.StringVar()
+        scope_label = label(self.inner, variable=self.scope, color=TEXT)
+        scope_label.pack(before=self.buttons,fill="x",pady=5)
+        self.optimize = ctk.CTkButton(self.buttons,text="Optimizar todo",width=116,fg_color="#196653",
+                                      command=lambda:self.preview(all_categories=True))
+        self.optimize.pack(side="right")
+        self.describe_scope()
         self.primary = ttk.Button(self.buttons, text="Revisar mi equipo", command=self.start, style="Accent.TButton")
         self.primary.pack(side="left")
         self.secondary = ttk.Button(self.buttons)
@@ -80,6 +96,31 @@ class HomeReview:
             self.summary.append(value)
             ttk.Button(item,text=action,command=fn).pack(anchor="w")
 
+    def describe_scope(self, measured=False):
+        lines = ["Limpieza incluida en Optimizar todo"]
+        available = False
+        for category in cleanup.CATEGORIES:
+            if not measured:
+                lines.append("• " + category)
+            elif category not in self.plan:
+                lines.append(f"• {category}: sin lectura")
+            else:
+                _,items = self.plan[category]
+                size = sum(item.identity[2] for item in items)
+                lines.append(f"• {category}: {len(items)} archivos · {amount(size)}")
+                available |= bool(items)
+        lines.append("Elige Revisar mi equipo para calcular el espacio." if not measured else
+                     "Podrás elegir las categorías y confirmar antes de eliminar.")
+        self.scope.set("\\n".join(lines))
+        self.optimize.configure(state="normal" if available else "disabled")
+
+    def optimize_all(self):
+        def ready(result):
+            self.reviewed(result)
+            if any(items for folder,items in self.plan.values()):
+                self.preview(all_categories=True)
+        self.run(inspect_pc,ready,"Preparando el plan de limpieza…")
+
     def reset_details(self):
         for child in self.details.winfo_children():
             child.destroy()
@@ -95,6 +136,8 @@ class HomeReview:
     def run(self, work, done, title):
         if self.job:
             return
+        self.advice.show("Limpiar temporales antiguos" if self.applying else "Revisar mi equipo")
+        self.describe_scope()
         self.reset_details()
         self.title.configure(text=title, fg=TEXT)
         self.note.configure(text="")
@@ -129,9 +172,11 @@ class HomeReview:
 
     def reviewed(self,result):
         self.plan, self.apps, self.issues = result
+        self.describe_scope(measured=True)
         self.overview()
 
     def overview(self):
+        self.advice.show("Vista previa")
         self.reset_details()
         count = sum(len(items) for _, items in self.plan.values())
         size = sum(item.identity[2] for _, items in self.plan.values() for item in items)
@@ -139,6 +184,7 @@ class HomeReview:
                              "Revisión parcial" if self.issues else "Revisión completada", fg=TEXT)
         self.summary[0].configure(text=f"{count} archivos encontrados" if self.plan else "Sin lectura")
         apps = len(self.apps or [])
+        self.lamps["Inicio"].configure(text="● Inicio: " + ("sin lectura" if self.apps is None else f"{apps} para revisar" if apps else "sin coincidencias"),fg=MUTED if self.apps is None else "#c18a26" if apps else "#329778")
         self.summary[1].configure(text=f"{apps} coincidencias en Run" if self.apps is not None else "Sin lectura")
         messages = [f"{count} archivos disponibles para revisar." if count else "Sin archivos candidatos en las categorías consultadas."]
         if self.apps is not None:
@@ -153,6 +199,7 @@ class HomeReview:
             self.action("Revisar de nuevo", self.start)
 
     def preview_apps(self):
+        self.advice.show("Inicio manual")
         self.reset_details()
         self.title.configure(text="Aplicaciones que puedes abrir manualmente")
         self.note.configure(text="La memoria corresponde a la lectura actual. El cambio afecta a futuros inicios de sesión.")
@@ -163,7 +210,8 @@ class HomeReview:
             label(row,f"{entry.name} · {amount(size)}")
         self.action("Volver",self.overview)
 
-    def preview(self):
+    def preview(self, all_categories=False):
+        self.advice.show("Limpiar temporales antiguos")
         self.reset_details()
         self.title.configure(text="Elige qué eliminar")
         self.note.configure(text="Revisa las rutas. La eliminación es definitiva.")
@@ -181,7 +229,7 @@ class HomeReview:
             self.primary.state(["!disabled"] if pages.total else ["disabled"])
         for k, (_,items) in self.plan.items():
             if items:
-                chosen[k]=tk.BooleanVar(value=k==cleanup.DEFAULT)
+                chosen[k]=tk.BooleanVar(value=all_categories or k==cleanup.DEFAULT)
                 ttk.Checkbutton(self.details,text=f"{k} · {len(items)}",variable=chosen[k],command=update).pack(anchor="w")
         listing=ScrolledText(self.details, height=5,width=1,wrap="word", bg=SIDE,fg=TEXT,relief="flat",font=("Segoe UI",9))
         listing.pack(fill="x",pady=7)

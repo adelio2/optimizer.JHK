@@ -60,6 +60,12 @@ def scan(folder, category=DEFAULT):
 def _delete_candidate(folder, item, category):
     if Path(item.name).name != item.name or not Path(item.name).match(CATEGORIES[category][0]):
         return "Nombre no válido"
+    return _delete_verified(folder,item)
+
+
+def _delete_verified(folder,item):
+    if Path(item.name).name != item.name or ":" in item.name:
+        return "Nombre no válido"
     kernel = ctypes.WinDLL("kernel32", use_last_error=True)
     open_file = kernel.CreateFileW
     open_file.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,

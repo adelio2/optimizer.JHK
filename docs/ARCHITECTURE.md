@@ -1,5 +1,7 @@
 # Arquitectura de optimizer.JHK RC5
 
+RC9 utiliza CustomTkinter para la ventana y la navegación. extra_ui mantiene las tareas en SingleFlight; extra_files aplica el inventario y las comprobaciones de identidad, y windows_options encapsula registro, Programador de tareas e inventarios. Los contadores y gráficos continúan usando el muestreo de RC7 y Canvas.
+
 monitor.pyw abre la ventana Tk. start.py abre la misma aplicación o toma una muestra de consola con --read-only. ui.py y navigation.py conectan las páginas. sampling.SingleFlight ejecuta consultas en segundo plano y entrega su resultado al hilo de la interfaz.
 
 | Función | Módulos en optimizer_jhk |

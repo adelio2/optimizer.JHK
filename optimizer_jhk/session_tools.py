@@ -21,7 +21,12 @@ def power(*args):
     return GUID.findall(result.stdout.decode("ascii", "ignore").lower())
 
 
-def energy(restore=False):
+SAVE = "a1841308-3541-4fab-bc81-f71556f20b4a"
+
+
+def energy(restore=False, saver=False):
+    desired = SAVE if saver else HIGH
+    label = "Ahorro de energía" if saver else "Alto rendimiento"
     saved = product_data() / "previous-plan.txt"
     current, = power("/getactivescheme")
     if restore:
@@ -30,18 +35,18 @@ def energy(restore=False):
         target = saved.read_text().strip()
         if not GUID.fullmatch(target):
             raise ValueError("La copia del plan no es válida.")
-        if current not in (HIGH, target):
+        if current not in (HIGH, SAVE, target):
             raise ValueError("Otro programa cambió el plan. Se conservó el plan actual.")
     else:
-        if current == HIGH:
-            return "Alto rendimiento ya está activo."
-        if HIGH not in power("/list"):
-            return "Este equipo no ofrece el plan Alto rendimiento."
+        if current == desired:
+            return f"{label} ya está activo."
+        if desired not in power("/list"):
+            return f"Este equipo no ofrece el plan {label}."
         if saved.exists():
             raise ValueError("Hay un plan anterior guardado. Usa Restaurar plan antes de iniciar otra sesión.")
         with saved.open("x") as out:
             out.write(current)
-        target = HIGH
+        target = desired
     if current != target:
         try:
             power("/setactive", target)
@@ -53,7 +58,7 @@ def energy(restore=False):
         raise RuntimeError("Windows no confirmó el plan.")
     if restore:
         saved.unlink()
-    return "Plan anterior restaurado." if restore else "Alto rendimiento activo. Pulsa Restaurar plan al terminar."
+    return "Plan anterior restaurado." if restore else f"{label} activo. Pulsa Restaurar plan al terminar."
 
 
 def io_sample():

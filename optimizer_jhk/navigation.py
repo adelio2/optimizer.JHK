@@ -42,6 +42,16 @@ class Workspace:
         self.title = tk.Label(bar, bg=BG, fg=TEXT, font=("Segoe UI", 18, "bold"))
         self.title.pack(side="left")
         tk.Frame(self.main, height=1, bg=BORDER).pack(fill="x", pady=(0,8))
+        import customtkinter as ctk
+        from .appearance import LIGHT, toggle_theme
+        from . import action_help
+        def change_theme():
+            if action_help.confirm(root,"Tema","Cambiar al tema " + ("oscuro" if LIGHT else "claro")):
+                toggle_theme()
+                from tkinter import messagebox
+                messagebox.showinfo("Tema","El nuevo tema se aplicará al abrir JHK de nuevo.",parent=root)
+        ctk.CTkButton(bar,text="Tema",width=54,height=30,fg_color=SIDE,text_color=TEXT,
+                      hover_color=BORDER,command=change_theme).pack(side="right",padx=3)
         from .action_help import show_guide
         ttk.Button(bar,text="Guía",command=lambda:show_guide(root)).pack(side="right",padx=4)
         ttk.Button(bar,text="Informe",command=lambda:self.tabs.select(5)).pack(side="right")
@@ -63,10 +73,9 @@ class Workspace:
 
     @staticmethod
     def link(parent, title, action):
-        button = tk.Button(parent, text=title, command=action, bg=SIDE, fg=TEXT,
-                           activebackground=CARD, activeforeground=ACCENT, relief="flat",
-                           bd=0, highlightthickness=0, anchor="w", padx=15, pady=9,
-                           cursor="hand2", font=("Segoe UI",10))
+        import customtkinter as ctk
+        button = ctk.CTkButton(parent,text=title,command=action,fg_color=SIDE,text_color=TEXT,
+                               hover_color=BORDER,anchor="w",height=36,corner_radius=5)
         button.pack(fill="x")
         return button
 
@@ -75,9 +84,9 @@ class Workspace:
         self.title.configure(text=("Mi equipo", "Procesos", "Inicio de sesión", "Limpieza y mantenimiento", "Análisis del equipo", "Informe del equipo", "Rendimiento")[index])
         active = 6 if index in (1,4) else index
         for i, line, button, icon in self.nav:
-            icon.configure(bg="#233551" if i==active else SIDE, fg=ACCENT if i==active else MUTED)
+            icon.configure(bg=CARD if i==active else SIDE, fg=ACCENT if i==active else MUTED)
             line.configure(bg=ACCENT if i==active else SIDE)
-            button.configure(bg="#233551" if i==active else SIDE, fg=ACCENT if i==active else TEXT)
+            button.configure(fg_color=CARD if i==active else SIDE, text_color=ACCENT if i==active else TEXT)
 
     def resize(self, event):
         if event.widget is not self.root:
