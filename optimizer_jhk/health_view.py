@@ -9,7 +9,7 @@ from tkinter.scrolledtext import ScrolledText
 
 from .intelligence import Analyzer
 from .sampling import SingleFlight
-from .widgets import ACCENT, BG, CARD, MUTED, SIDE, TEXT
+from .widgets import card, label, ACCENT, BG, CARD, MUTED, SIDE, TEXT
 
 
 class SessionLog(logging.Handler):
@@ -37,7 +37,8 @@ FORMULA = (
 
 
 class HealthView:
-    def __init__(self, root):
+    def __init__(self, root, open_tool):
+        self.open_tool = open_tool
         self.win = win = root
         self.analyzer = Analyzer()
         self.cancel = Event()
@@ -49,21 +50,22 @@ class HealthView:
         self.logger.addHandler(self.log)
         self.token = None
         self.result = None
-        bar = tk.Frame(win, bg=BG, padx=12, pady=8)
+        summary, inner = card(win, "Salud del equipo", "")
+        summary.pack(fill="x", pady=(0,8))
+        self.score = label(inner, "Pendiente de análisis", color=TEXT, size=18, bold=True)
+        self.status = tk.StringVar(value="Fuentes locales de Windows")
+        label(inner, variable=self.status, color=MUTED)
+        self.progress = ttk.Progressbar(inner, mode="indeterminate", maximum=100)
+        self.progress.pack(fill="x", pady=(0,8))
+        bar = tk.Frame(inner,bg=CARD)
         bar.pack(fill="x")
-        self.button = ttk.Button(bar, text="Analizar equipo", command=self.start)
-        self.button.pack(side="right")
+        self.button = ttk.Button(bar, text="Analizar equipo", command=self.start, style="Accent.TButton")
+        self.button.pack(side="left")
         self.stop = ttk.Button(bar, text="Cancelar", command=self.cancel.set)
-        self.score = tk.Label(bar, text="Salud del equipo", bg=BG, fg=ACCENT, font=("Segoe UI", 12, "bold"))
-        self.score.pack(anchor="w")
-        self.status = tk.StringVar(value="Fuentes locales de Windows · análisis bajo demanda")
-        tk.Label(win, textvariable=self.status, bg=BG, fg=MUTED, anchor="w").pack(fill="x", padx=12)
-        self.progress = ttk.Progressbar(win, mode="indeterminate")
-        self.progress.pack(fill="x", padx=12, pady=6)
-        book = ttk.Notebook(win)
+        self.book = book = ttk.Notebook(win)
         book.pack(fill="both", expand=True, padx=12, pady=8)
         panels = []
-        for title in ("Recomendaciones", "Puntuación", "Actividad"):
+        for title in ("Hallazgos", "Comprobaciones", "Actividad"):
             frame = tk.Frame(book, bg=CARD)
             book.add(frame, text=title)
             panels.append(frame)
@@ -71,7 +73,13 @@ class HealthView:
         self.table.bind("<<TreeviewSelect>>", self.select)
         self.detail = self.text_widget(panels[0])
         self.checks = self.table_widget(panels[1], ("Área", "Puntos", "Evidencia"), (125, 60, 350))
-        self.write(self.text_widget(panels[1]), FORMULA)
+        self.check_action = ttk.Button(panels[1], text="Revisar comprobación", state="disabled")
+        self.check_action.pack(anchor="w", pady=5)
+        self.check_detail = self.text_widget(panels[1])
+        self.checks.bind("<<TreeviewSelect>>", self.select_check)
+        self.write(self.check_detail, FORMULA)
+        self.tool = ttk.Button(panels[0],text="Revisar hallazgo",state="disabled")
+        self.tool.pack(anchor="w",pady=5)
         self.activity = self.text_widget(panels[2])
         self.write(self.detail, "Pulsa Analizar equipo para consultar las fuentes.")
         win.bind("<Destroy>", self.destroy)
@@ -113,6 +121,7 @@ class HealthView:
         self.stop.pack(side="right", padx=4)
         self.worker.request()
         self.button.state(["disabled"])
+        self.progress.configure(mode="indeterminate",value=0)
         self.progress.start(90)
         self.status.set("Consultando disco, procesos y estado local de Windows…")
         self.token = self.win.after(150, self.poll)
@@ -133,29 +142,59 @@ class HealthView:
         if error or self.cancel.is_set():
             self.status.set("Análisis cancelado. Puedes reintentarlo." if self.cancel.is_set() else f"No se pudo completar el análisis. {error}")
             return
+        measured = sum(c.earned is not None for c in result.checks)
+        self.progress.configure(mode="determinate", value=100*measured/max(1,len(result.checks)))
         self.result = result
         score = "cobertura insuficiente" if result.score is None else f"{result.score}/100"
-        self.score.configure(text=f"Salud · {score}")
-        self.status.set(f"{result.timestamp} · cobertura {result.coverage}/100 · {len(result.findings)} recomendaciones")
+        self.score.configure(text=f"{measured} de {len(result.checks)} comprobaciones con lectura")
+        self.status.set(f"{result.timestamp} · índice orientativo: {score} · {len(result.findings)} recomendaciones")
         self.checks.delete(*self.checks.get_children())
         self.table.delete(*self.table.get_children())
-        for c in result.checks:
+        self.check_action.state(["disabled"])
+        self.write(self.check_detail, FORMULA)
+        for i, c in enumerate(result.checks):
             value = "—" if c.earned is None else f"{c.earned}/{c.weight}"
-            self.checks.insert("", "end", values=(c.area, value, c.evidence))
+            self.checks.insert("", "end", iid=str(i), values=(c.area, value, c.evidence))
+        if result.checks:
+            first = next((i for i, c in enumerate(result.checks) if c.earned is None), 0)
+            self.checks.selection_set(str(first))
+            self.select_check()
         for n, f in enumerate(result.findings):
             self.table.insert("", "end", iid=str(n), values=(f.severity, f.problem))
         if result.findings:
             self.table.selection_set("0")
             self.select()
         else:
-            self.write(self.detail, "Ninguna regla se activó con la evidencia disponible.")
+            self.tool.state(["disabled"])
+            if result.checks:
+                self.tool.configure(text="Ver comprobaciones", command=lambda: self.book.select(1))
+                self.tool.state(["!disabled"])
+            missing = [c.area for c in result.checks if c.earned is None]
+            self.write(self.detail, "Sin hallazgos en los datos disponibles." + ("\nPendiente de comprobar: " + ", ".join(missing) if missing else ""))
         self.write(self.activity, "\n".join(tuple(self.log.events)))
+
+    def select_check(self, *_):
+        selected = self.checks.selection()
+        if not selected or not self.result:
+            return
+        check = self.result.checks[int(selected[0])]
+        name = {"Espacio": "Limpiar temporales antiguos", "Imagen de Windows": "DISM · analizar imagen",
+                "Actualizaciones (caché)": "Windows Update", "Mantenimiento": "Windows Update",
+                "Inicio (Run)": "Programas de inicio"}.get(check.area)
+        self.write(self.check_detail, f"{check.area}\n{check.evidence}\n\n{FORMULA}")
+        if name:
+            self.check_action.configure(text=f"Abrir · {name}", command=lambda: self.open_tool(name))
+            self.check_action.state(["!disabled"])
+        else:
+            self.check_action.state(["disabled"])
 
     def select(self, *_):
         selected = self.table.selection()
         if not selected or not self.result:
             return
         f = self.result.findings[int(selected[0])]
+        self.tool.configure(text=f"Revisar · {f.tool}",command=lambda:self.open_tool(f.tool))
+        self.tool.state(["!disabled"])
         self.write(self.detail, f"{f.problem} · {f.severity}\n\nEvidencia · {f.evidence}\n\n"
                    f"Solución · {f.solution}\n\nBeneficio esperado · {f.benefit}\n\n"
                    f"Riesgos · {f.risk}\n\nReversión · {f.reversal}")

@@ -96,10 +96,18 @@ class ReportView:
         bar.pack(fill="x", pady=(0, 8))
         self.refresh_button = ttk.Button(bar, text="Actualizar", command=self.refresh)
         self.refresh_button.pack(side="left")
-        self.copy_button = ttk.Button(bar, text="Copiar informe", command=self.copy, state="disabled")
+        self.copy_button = ttk.Button(bar, text="Copiar informe", style="Accent.TButton", command=self.copy, state="disabled")
         self.copy_button.pack(side="right")
         self.status = tk.StringVar()
         label(parent, variable=self.status, color=MUTED)
+        picker = tk.Frame(parent,bg=BG)
+        picker.pack(fill="x",pady=(0,8))
+        tk.Label(picker,text="Mostrar sección",bg=BG,fg=MUTED).pack(side="left",padx=(0,8))
+        self.section = ttk.Combobox(picker, state="readonly", values=("Todas",))
+        self.section.set("Todas")
+        self.section.pack(side="left",fill="x",expand=True)
+        self.panels = {}
+        self.section.bind("<<ComboboxSelected>>", self.filter_sections)
         self.sheet = tk.Frame(parent, bg=BG)
         self.sheet.pack(fill="x")
         parent.bind("<Destroy>", self.close, add="+")
@@ -124,10 +132,12 @@ class ReportView:
         stamp, groups = result
         for child in self.sheet.winfo_children():
             child.destroy()
+        self.panels.clear()
         lines = ["optimizer.JHK", stamp]
         for heading, rows in groups:
             panel, inner = card(self.sheet, heading, "")
             panel.pack(fill="x", pady=(0, 8))
+            self.panels[heading] = panel
             lines.extend(("", heading))
             for field, value in rows:
                 row = tk.Frame(inner, bg=CARD)
@@ -141,9 +151,20 @@ class ReportView:
                     item.bind("<Configure>", lambda e: e.widget.configure(wraplength=max(50, e.width-4))
                               if int(e.widget.cget("wraplength")) != max(50, e.width-4) else None)
                 lines.append(f"{field} · {value}")
+        self.section.configure(values=("Todas", *self.panels))
+        if self.section.get() not in self.panels:
+            self.section.set("Todas")
+        self.filter_sections()
         self.text = "\n".join(lines)
         self.status.set(f"Lectura del equipo · {stamp}")
         self.copy_button.state(["!disabled"])
+
+    def filter_sections(self, *_):
+        for name, panel in self.panels.items():
+            panel.pack_forget()
+        for name, panel in self.panels.items():
+            if self.section.get() in ("Todas", name):
+                panel.pack(fill="x",pady=(0,8))
 
     def copy(self):
         if self.text:

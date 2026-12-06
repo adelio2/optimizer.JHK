@@ -1,4 +1,5 @@
 import csv
+import itertools
 import queue
 import time
 import tkinter as tk
@@ -6,6 +7,7 @@ from collections import deque
 from tkinter import filedialog, messagebox, ttk
 
 from .sampling import SingleFlight
+from . import action_help
 from .widgets import ACCENT, BG, BLUE, BORDER, CARD, MUTED, SIDE, TEXT, ScrollPage, card, label
 
 GOLD = "#FFB800"
@@ -115,8 +117,8 @@ class Premium:
         self.tick()
 
     def build_dashboard(self):
-        body=self.dashboard.body
-        main,inner=card(body,"Sistema","Rendimiento en vivo")
+        body=self.dashboard.live
+        main,inner=card(self.dashboard.hardware,"Equipo","Hardware y sensores")
         self.performance_panel = main
         main.pack(fill="x",pady=5)
         row=tk.Frame(inner,bg=CARD)
@@ -136,6 +138,7 @@ class Premium:
         ttk.Checkbutton(inner,text="Temperaturas y sensores",variable=self.sensors,command=self.sensor_changed).pack(anchor="w")
         self.sensor_label.pack(fill="x")
         ttk.Checkbutton(inner,text="Registrar rendimiento al minimizar",variable=self.background,command=self.wake).pack(anchor="w")
+        label(body,"Actividad del sistema",size=19,bold=True)
         limits=tk.Frame(body,bg=BG)
         limits.pack(fill="x")
         for seconds,title in ((60,"1 min"),(300,"5 min"),(900,"15 min")):
@@ -144,11 +147,109 @@ class Premium:
         self.sensor_rows=tk.Frame(inner,bg=CARD)
         self.sensor_rows.pack(fill="x")
         self.disk_detail=tk.StringVar()
-        self.disk_note=label(body,variable=self.disk_detail,color=MUTED)
+        self.disk_note=label(inner,variable=self.disk_detail,color=MUTED)
         self.disk_note.pack_forget()
-        self.button(limits,"Salud del disco",self.show_disks,True)
-        self.plot_frame=tk.Frame(body,bg=CARD)
-        self.plot_frame.pack(fill="x")
+        self.button(inner,"Salud del disco",self.show_disks)
+        self.plot_frame=tk.Frame(body,bg=BG)
+        self.plot_frame.pack(fill="x", pady=(10,0))
+        self.build_session(self.dashboard.tools)
+        self.dashboard.book.bind("<<NotebookTabChanged>>", self.detail_changed, add="+")
+
+    def detail_changed(self, _event):
+        if self.dashboard.book.select() == str(self.dashboard.hardware) and self.hw:
+            self.hardware_result({})
+        self.wake()
+
+    def build_session(self, parent):
+        from .session_tools import pressure, disk_activity, energy, transfers
+        label(parent,"Optimizar la sesión",size=19,bold=True)
+        grid = tk.Frame(parent,bg=BG)
+        grid.pack(fill="x")
+        panels = []
+        def section(title, subtitle):
+            tile = tk.Frame(grid, bg=CARD, padx=14, pady=14, highlightthickness=1, highlightbackground=BORDER)
+            panels.append(tile)
+            label(tile,title,size=14,bold=True)
+            label(tile,subtitle,size=10,color=MUTED)
+            return tile
+        def arrange(event):
+            cols = 2 if event.width >= parent.winfo_fpixels("490p") else 1
+            if getattr(grid,"columns",None) == cols:
+                return
+            grid.columns = cols
+            for i in range(2):
+                grid.columnconfigure(i,weight=int(i<cols),uniform="session" if i<cols else "")
+            for i,panel in enumerate(panels):
+                panel.grid(row=i//cols,column=i%cols,sticky="nsew",padx=4,pady=4)
+        def actions(panel):
+            row = tk.Frame(panel,bg=CARD)
+            row.pack(fill="x")
+            return row
+        def action(panel,title,fn):
+            return self.button(panel,title,fn)
+        disk = section("Memoria y disco","Investiga los tirones durante una carga de trabajo.")
+        row = actions(disk)
+        action(row,"Paginación",lambda:self.session_tool(pressure,""))
+        action(row,"Actividad de disco",lambda:self.session_tool(disk_activity,""))
+        power = section("Energía","Cambia el plan de Windows durante la sesión.")
+        row = actions(power)
+        action(row,"Alto rendimiento",lambda:self.session_tool(energy,"Puede aumentar el consumo y la temperatura. ¿Activar alto rendimiento?","Alto rendimiento"))
+        action(row,"Restaurar",lambda:self.session_tool(lambda:energy(True),"¿Restaurar el plan anterior?","Restaurar plan"))
+        bits = section("Transferencias","Gestiona las descargas BITS de tu cuenta.")
+        self.transfer_entries = {}
+        self.transfer_box = ttk.Combobox(bits,state="readonly",width=15)
+        self.transfer_box.pack(fill="x",pady=(0,5))
+        row = actions(bits)
+        action(row,"Consultar",lambda:self.session_tool(transfers,""))
+        action(row,"Pausar",lambda:self.change_transfer(False))
+        action(row,"Reanudar",lambda:self.change_transfer(True))
+        daily = section("Tareas diarias","Elige qué tarea mover a otra hora.")
+        self.daily_entries = {}
+        self.daily_name = tk.StringVar()
+        self.daily_time = tk.StringVar(value="19:00")
+        self.daily_box = ttk.Combobox(daily,textvariable=self.daily_name,state="readonly",width=15)
+        self.daily_box.pack(fill="x",pady=(0,5))
+        row = actions(daily)
+        action(row,"Consultar",self.list_daily)
+        ttk.Entry(row,textvariable=self.daily_time,width=6).pack(side="left",padx=4)
+        action(row,"Cambiar hora",self.move_daily)
+        grid.bind("<Configure>",arrange)
+        self.session_result = tk.StringVar()
+        label(parent,variable=self.session_result,color=ACCENT)
+
+    def change_transfer(self, resume):
+        from .session_tools import transfers
+        job = self.transfer_entries.get(self.transfer_box.get())
+        if job:
+            self.session_tool(lambda:transfers(job["id"],resume),
+                              f"¿{'Reanudar' if resume else 'Pausar'} {job['name']}?", "Reanudar transferencia" if resume else "Pausar transferencia")
+
+    def list_daily(self):
+        from .startup_sources import tasks
+        self.session_tool(lambda:tasks(daily=True), "")
+
+    def move_daily(self):
+        import re
+        from .startup_sources import tasks
+        entry = self.daily_entries.get(self.daily_name.get())
+        hour = self.daily_time.get().strip()
+        if not entry or not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", hour):
+            self.session_result.set("Selecciona una tarea y escribe la hora en formato HH:MM.")
+            return
+        def change():
+            tasks(dict(path=entry["path"], signature=entry["signature"], enabled=entry["enabled"], time=hour), daily=True)
+            result = tasks(daily=True)
+            result["message"] = f"Hora verificada: {hour}."
+            return result
+        self.session_tool(change, f"{entry['path']} se ejecuta a las {entry['time']}. ¿Cambiar a las {hour}?", "Cambiar hora")
+
+    def session_tool(self, fn, confirm, topic=None):
+        if self.action or (confirm and not action_help.confirm(self.root,topic,confirm)):
+            return
+        self.session_result.set("Consultando Windows…")
+        self.session_action = True
+        self.start_operation(fn)
+
     def sensor_changed(self):
         self.paint_hw()
         self.wake()
@@ -164,21 +265,32 @@ class Premium:
             life=f"{100-wear}/100 de vida útil estimada" if type(wear) is int and 0<=wear<=100 else "Desgaste sin lectura"
             lines.append(f"{d['name']} · {d['health']} · {life}")
         self.disk_detail.set("\n".join(lines) or "Sensor de disco no disponible.")
-        self.disk_note.pack(fill="x",before=self.plot_frame)
+        self.disk_note.pack(fill="x")
 
     def build_plots(self):
         self.plots=[]
-        for i,title in enumerate(("CPU (%)","RAM (%)","Lectura (MB/s)","Escritura (MB/s)")):
-            chart=tk.Canvas(self.plot_frame,width=120,height=82,bg=CARD,highlightthickness=0)
-            chart.grid(row=i//2,column=i%2,sticky="ew",padx=4,pady=3)
-            self.plot_frame.columnconfigure(i%2,weight=1)
-            chart.create_text(5,4,anchor="nw",text=title,fill=MUTED)
-            trace=chart.create_line(4,76,4,76,fill=ACCENT,width=2)
+        self.plot_values = []
+        for i,(title,color) in enumerate((("Procesador",ACCENT),("Memoria",BLUE),("Lectura de disco","#e4ae77"),("Escritura de disco","#b8a0dd"))):
+            tile = tk.Frame(self.plot_frame,bg=CARD,highlightthickness=1,highlightbackground=BORDER,padx=14,pady=12)
+            tile.grid(row=i//2,column=i%2,sticky="nsew",padx=4,pady=4)
+            self.plot_frame.columnconfigure(i%2,weight=1,uniform="plot")
+            label(tile,title,color=MUTED,bold=True)
+            value = tk.StringVar(value="—")
+            self.plot_values.append(value)
+            label(tile,variable=value,size=20,bold=True)
+            chart = tk.Canvas(tile,width=100,height=80,bg=CARD,highlightthickness=0)
+            chart.pack(fill="x")
+            for y in (15,45,75):
+                chart.create_line(0,y,3000,y,fill=BORDER,dash=(2,6))
+            trace=chart.create_line(4,76,4,76,fill=color,width=2)
             self.plots.append((chart,trace))
 
     def draw_plots(self,end):
-        rows=[r for r in self.history if r[0]>=end-self.window]
+        rows=list(itertools.takewhile(lambda r:r[0]>=end-self.window, reversed(self.history)))
+        rows.reverse()
         for i,(chart,trace) in enumerate(self.plots,1):
+            latest = rows[-1][i] if rows else None
+            self.plot_values[i-1].set("—" if latest is None else (f"{latest:.1f} %" if i<3 else f"{latest:.2f} MB/s"))
             width=max(8,chart.winfo_width()-8)
             ceiling=100 if i<3 else max(1,max((r[i] or 0 for r in rows),default=1))
             coords=[]
@@ -201,8 +313,16 @@ class Premium:
                 messagebox.showerror("Exportación",str(e),parent=self.root)
 
     def paint(self,s):
-        m,d=s["mem"],s["disk"]
         self.history.append(tuple(s[k] for k in ("t","cpu","ram","read","write")))
+        if not self.root.winfo_viewable():
+            return
+        section = self.dashboard.book.select()
+        if section == str(self.dashboard.live):
+            self.draw_plots(s["t"])
+            return
+        if section != str(self.dashboard.hardware) or s["disk"] is None:
+            return
+        m,d=s["mem"],s["disk"]
         self.gauge.itemconfigure(self.ring,extent=-min(359.99,s["ram"]*3.6))
         self.gauge.itemconfigure(self.percent,text=f"{s['ram']:.0f}%")
         cores=" · ".join("—" if c is None else f"{c:.0f}" for c in s["cores"])
@@ -211,7 +331,7 @@ class Premium:
                          f"Compromiso {m.committed_bytes/GIB:.1f} / {m.commit_limit_bytes/GIB:.1f} GiB\n"
                          f"Disco de Windows {d.free/GIB:.1f} GiB libres de {d.total/GIB:.1f} GiB\n"
                          f"{freq} · {len(s['cores'])} lógicos\nUso por núcleo (%)  {cores}")
-        self.draw_plots(s["t"])
+
 
     def paint_hw(self):
         h=self.hw
@@ -290,13 +410,31 @@ class Premium:
         self.displayed = {}
         self.query.trace_add("write", lambda *_:self.render())
         self.tally = tk.StringVar(value="Consultando procesos…")
-        label(body, variable=self.tally, color=MUTED, size=9)
+        count_label=label(body, variable=self.tally, color=MUTED, size=9)
+        count_label.pack(before=pane, fill="x")
         self.selection_note = tk.StringVar(value="Selecciona un proceso para administrarlo.")
-        label(body, variable=self.selection_note, size=10)
-        actions = tk.Frame(body, bg=BG)
+        selected_card, selected_body = card(body, "Proceso seleccionado", "")
+        selected_card.pack(fill="x", pady=(10,2))
+        label(selected_body, variable=self.selection_note, size=10)
+        actions = tk.Frame(selected_body, bg=CARD)
         actions.pack(fill="x")
         self.proc_buttons = [self.button(actions, title, lambda r=restart:self.action_start(r))
                              for title,restart in (("Detener", False), ("Reiniciar", True))]
+        priority = tk.Frame(selected_body, bg=CARD)
+        priority.pack(fill="x")
+        for title, normal in (("Reducir prioridad CPU", False), ("Prioridad normal", True)):
+            self.proc_buttons.append(self.button(priority, title, lambda n=normal:self.set_priority(n)))
+        group = tk.Frame(selected_body, bg=CARD)
+        group.pack(fill="x")
+        self.group = {}
+        self.proc_buttons.append(self.button(group, "Añadir al grupo", self.add_to_group))
+        self.group_run = self.button(group, "Cerrar grupo (0)", self.run_group)
+        self.group_run.state(["disabled"])
+        self.button(group, "Vaciar selección", self.clear_group)
+        profile = tk.Frame(selected_body, bg=CARD)
+        profile.pack(fill="x")
+        self.button(profile, "Guardar perfil de juego", self.save_game)
+        self.button(profile, "Cargar perfil", self.load_game)
         self.table.bind("<<TreeviewSelect>>", self.selected_process)
         self.selected_process()
         self.notice = tk.StringVar()
@@ -375,6 +513,63 @@ class Premium:
         self.selected_process()
         self.alert_text.set("\n".join(alerts))
 
+    def save_game(self):
+        from .session_tools import save_profile
+        if self.action or not self.group:
+            return
+        entries = tuple(self.group.items())
+        if action_help.confirm(self.root,"Guardar perfil", "¿Guardar esta selección como tu perfil de juego?"):
+            self.start_operation(lambda:save_profile(entries))
+
+    def load_game(self):
+        if self.action:
+            return
+        from .session_tools import profile_instances
+        self.start_operation(profile_instances)
+
+    def selected_row(self):
+        ids = self.table.selection()
+        return self.mapping.get(ids[0]) if ids else None
+
+    def start_operation(self, fn):
+        self.target = None
+        if not getattr(self, "session_action", False):
+            self.notice.set("Aplicando cambio…")
+        self.action = SingleFlight(fn, finish_on_exit=True)
+        self.action.request()
+        self.wake()
+
+    def set_priority(self, normal):
+        row = self.selected_row()
+        if self.action or not row:
+            return
+        name = row["name"]
+        effect = "competirá con prioridad normal" if normal else "cederá CPU cuando otras aplicaciones la necesiten"
+        if action_help.confirm(self.root,"Prioridad de CPU", f"{name} {effect}. ¿Aplicar a esta instancia?"):
+            self.start_operation(lambda:self.manager.priority(row["key"], normal))
+
+    def add_to_group(self):
+        row = self.selected_row()
+        if row and not self.action:
+            self.group[row["key"]] = row["name"]
+            self.group_run.configure(text=f"Cerrar grupo ({len(self.group)})")
+            self.group_run.state(["!disabled"])
+            self.notice.set("Seleccionados: " + ", ".join(self.group.values()))
+
+    def clear_group(self):
+        self.group.clear()
+        self.group_run.configure(text="Cerrar grupo (0)")
+        self.group_run.state(["disabled"])
+
+    def run_group(self):
+        if self.action or not self.group:
+            return
+        entries = tuple(self.group.items())
+        names = "\n".join(f"{name} (PID {key[0]})" for key, name in entries)
+        if action_help.confirm(self.root,"Cerrar grupo", f"{names}\n\nSe puede perder trabajo sin guardar. ¿Cerrar estos procesos?"):
+            self.clear_group()
+            self.start_operation(lambda:self.manager.close_group(entries))
+
     def action_start(self,restart,force=False,target=None):
         if self.action:
             return
@@ -384,8 +579,8 @@ class Premium:
             self.notice.set("Selecciona una aplicación.")
             return
         verb="Reintentar el cierre" if force else "Reiniciar" if restart else "Detener"
-        if not messagebox.askyesno(verb,f"{verb} {r['name']} (PID {r['key'][0]})? Se puede perder trabajo sin guardar."
-            +(" Se abrirá una instancia nueva sin sus argumentos originales." if restart else ""),parent=self.root):
+        if not action_help.confirm(self.root,"Reiniciar" if restart else "Detener",f"{verb} {r['name']} (PID {r['key'][0]})? Se puede perder trabajo sin guardar."
+            +(" Se abrirá una instancia nueva sin sus argumentos originales." if restart else "")):
             return
         self.target=(restart,force,r)
         self.notice.set("Deteniendo…")
@@ -400,6 +595,9 @@ class Premium:
         now=time.monotonic()
         visible = bool(self.root.winfo_viewable())
         recording = self.background.get() and active == str(self.dashboard.frame)
+        section = self.dashboard.book.select() if active == str(self.dashboard.frame) else ""
+        hardware_visible = visible and section == str(self.dashboard.hardware)
+        self.monitor.details = hardware_visible
         if self.path_job:
             reply = self.path_job.take()
             if reply:
@@ -423,12 +621,16 @@ class Premium:
                     self.metrics.set("Lectura de Windows no disponible.")
                 else:
                     self.notice.set("No se pudieron consultar los procesos.")
+            if job in (self.hw_job,self.sensor_job) and not hardware_visible:
+                continue
+            if job is self.monitor_job and not recording and section not in (str(self.dashboard.live),str(self.dashboard.hardware)):
+                continue
             if job is self.sensor_job and not self.sensors.get():
                 continue
-            if active in self.enabled and active == str(page.frame) and (visible or recording):
+            if active in self.enabled and active == str(page.frame) and (visible or (recording and job is self.monitor_job)):
                 if now >= self.deadline.get(job, 0) and job.request():
                     self.deadline[job] = now + period
-                if not job.busy and self.deadline[job] != float("inf"):
+                if not job.busy and self.deadline.get(job, float("inf")) != float("inf"):
                     deadlines.append(self.deadline[job])
         if self.action:
             while not self.stages.empty():
@@ -438,10 +640,33 @@ class Premium:
                 data,error=reply
                 self.action.close()
                 self.action=None
+                if getattr(self, 'session_action', False):
+                    self.session_action = False
+                    if not error and isinstance(data,dict) and "transfers" in data:
+                        self.transfer_entries = {f"{j['name']} · {j['state']} · {j['id']}":j for j in data["transfers"]}
+                        self.transfer_box.configure(values=tuple(self.transfer_entries))
+                        self.transfer_box.set(next(iter(self.transfer_entries),""))
+                        data = f"{len(self.transfer_entries)} transferencias BITS de tu cuenta."
+                    if not error and isinstance(data,dict):
+                        self.daily_entries = {f"{r['time']} · {r['path']}":r for r in data['rows']}
+                        self.daily_box.configure(values=tuple(self.daily_entries))
+                        self.daily_name.set(next(iter(self.daily_entries),""))
+                        data = data.get("message", f"{len(self.daily_entries)} tareas diarias compatibles.") + (" Lectura parcial." if data.get("partial") else "")
+                    self.session_result.set(error or data)
+                    self.wake()
+                    return
+                if not error and isinstance(data, dict):
+                    self.clear_group()
+                    self.group.update(data)
+                    if data:
+                        self.group_run.state(["!disabled"])
+                        self.group_run.configure(text=f"Cerrar grupo ({len(data)})")
+                    data = "Perfil: " + (", ".join(self.group.values()) or "sin coincidencias activas.")
                 self.notice.set(error or data)
-                restart,force,r=self.target
-                if error and error.startswith("TimeoutExpired:") and not force:
-                    self.action_start(restart,True,r)
+                if self.target and error and error.startswith("TimeoutExpired:"):
+                    restart, force, row = self.target
+                    if not force:
+                        self.action_start(restart, True, row)
         if self.path_job or self.action or any(job.busy for job in self.jobs):
             deadlines.append(time.monotonic() + .1)
         if deadlines:
@@ -465,6 +690,8 @@ class Premium:
 
     def hardware_result(self,data):
         self.hw.update(data)
+        if not self.dashboard.hardware.winfo_ismapped():
+            return
         self.paint_hw()
         if self.disk_note.winfo_manager() and self.sensors.get():
             self.show_disks()

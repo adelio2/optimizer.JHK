@@ -79,6 +79,7 @@ class CachedService:
 class SystemMonitorService(CachedService):
     def __init__(self):
         super().__init__()
+        self.details = False
         self.cores = []
         self.io = None
 
@@ -102,11 +103,12 @@ class SystemMonitorService(CachedService):
                 if diff >= 0:
                     speed[i] = diff/(now-self.when)/1e6
         self.io = io
-        disk = psutil.disk_usage(system_dir().anchor)
+        details = self.details
+        disk = psutil.disk_usage(system_dir().anchor) if details else None
         mem = read_windows_memory()
         valid = [v for v in loads if v is not None]
         try:
-            frequency = psutil.cpu_freq()
+            frequency = psutil.cpu_freq() if details else None
         except (OSError, NotImplementedError):
             frequency = None
         return dict(t=time.time(), cpu=sum(valid)/len(valid) if valid else None, cores=loads,
@@ -146,14 +148,51 @@ class ProcessManagerService(CachedService):
         return ""
 
     @staticmethod
-    def act(key, restart=False, force=False, progress=None):
+    def checked_process(key):
         p = psutil.Process(key[0])
         me = psutil.Process()
         if p.pid in (0,4,me.pid,me.ppid()) or not key[1] or p.create_time()!=key[1] or p.username()!=me.username():
             raise ValueError("Solo puedes administrar aplicaciones de tu sesión con identidad comprobada.")
+        def session_id(pid):
+            session = ctypes.c_ulong()
+            if not ctypes.windll.kernel32.ProcessIdToSessionId(pid, ctypes.byref(session)):
+                raise OSError("Windows no permitió verificar la sesión.")
+            return session.value
+        if session_id(p.pid) != session_id(me.pid):
+            raise ValueError("El proceso pertenece a otra sesión de Windows.")
         path = Path(p.exe()).resolve(strict=True)
         if path.is_relative_to(system_dir().parent) or ctypes.windll.shell32.IsUserAnAdmin():
             raise ValueError("Esta acción requiere una sesión normal y una aplicación de usuario.")
+        return p, path
+
+    @classmethod
+    def priority(cls, key, normal):
+        proc, _ = cls.checked_process(key)
+        target = psutil.NORMAL_PRIORITY_CLASS if normal else psutil.BELOW_NORMAL_PRIORITY_CLASS
+        if proc.nice() not in (psutil.NORMAL_PRIORITY_CLASS, psutil.BELOW_NORMAL_PRIORITY_CLASS):
+            raise ValueError("Esta aplicación utiliza una prioridad especial.")
+        proc.nice(target)
+        if proc.nice() != target:
+            raise RuntimeError("Windows no confirmó la prioridad.")
+        return "Prioridad normal verificada." if normal else "Prioridad reducida verificada."
+
+    @classmethod
+    def close_group(cls, entries):
+        before = psutil.virtual_memory().available
+        results = []
+        for key, name in entries:
+            try:
+                cls.act(key)
+                results.append(f"{name} ({key[0]}): detenido")
+            except (psutil.Error, OSError, ValueError, RuntimeError) as error:
+                results.append(f"{name} ({key[0]}): {error}")
+        after = psutil.virtual_memory().available
+        results.append(f"RAM disponible del equipo: {before/2**20:.0f} → {after/2**20:.0f} MiB")
+        return "\n".join(results)
+
+    @classmethod
+    def act(cls, key, restart=False, force=False, progress=None):
+        p, path = cls.checked_process(key)
         record("restart_requested" if restart else "stop_requested",p.pid)
         (p.kill if force else p.terminate)()
         p.wait(timeout=2)
@@ -229,6 +268,12 @@ def read_sensors():
 
 def query_hardware(script):
     exe=system_dir() / "WindowsPowerShell/v1.0/powershell.exe"
-    r=subprocess.run([str(exe),"-NoProfile","-NonInteractive","-Command",script],capture_output=True,
-                     timeout=15,creationflags=subprocess.CREATE_NO_WINDOW,check=True)
+    script = "[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)\n" + script
+    try:
+        r = subprocess.run([str(exe), "-NoProfile", "-NonInteractive", "-Command", script],
+                           capture_output=True, timeout=15, creationflags=subprocess.CREATE_NO_WINDOW)
+    except subprocess.TimeoutExpired as exc:
+        raise OSError("Windows tardó demasiado en responder.") from exc
+    if r.returncode:
+        raise OSError("Windows no pudo completar la consulta u operación. Actualiza y comprueba el estado.")
     return json.loads(r.stdout.decode("utf-8-sig"))

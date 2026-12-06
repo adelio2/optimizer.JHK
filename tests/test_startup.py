@@ -42,6 +42,15 @@ class StartupTests(unittest.TestCase):
         self.assertEqual(self.data[startup.RUN]["Ejemplo"], ("ejemplo.exe", startup.winreg.REG_SZ))
         self.assertEqual(self.data[startup.BACKUP], {})
 
+    def test_registry_value_with_backslash_round_trips(self):
+        name = r"Vendor\App"
+        value = self.data[startup.RUN].pop("Ejemplo")
+        self.data[startup.RUN][name] = value
+        startup.disable(name, value[0])
+        self.assertFalse(startup.list_startup()[0].enabled)
+        startup.restore(name)
+        self.assertEqual(self.data[startup.RUN][name], value)
+
     def test_stale_plan_does_not_change_registry(self):
         with self.assertRaises(RuntimeError):
             startup.disable("Ejemplo", "old.exe")

@@ -12,7 +12,8 @@ from tkinter import ttk
 from tkinter.scrolledtext import ScrolledText
 
 from .sampling import SingleFlight
-from .cleanup import scan, clean, temp_folder
+from .cleanup import scan, clean, locations, CATEGORIES
+from . import action_help
 from .widgets import MUTED, SIDE, TEXT, card, label
 
 
@@ -126,12 +127,22 @@ def build_maintenance(parent, navigate):
     panel.pack(fill="x", pady=(0, 8))
     group = tk.StringVar(value=next(iter(GROUPS)))
     task = tk.StringVar(value=GROUPS[group.get()][0])
-    for title, variable, values in (("Área", group, tuple(GROUPS)), ("Tarea", task, GROUPS[group.get()])):
-        label(inner, title, color=MUTED, size=9)
-        box = ttk.Combobox(inner, values=values, textvariable=variable, state="readonly")
-        box.pack(fill="x", pady=(0, 8))
-        if variable is group:
+    fields = tk.Frame(inner,bg=inner["bg"])
+    fields.pack(fill="x",pady=(0,8))
+    for col, (title, variable, values) in enumerate((("Área",group,tuple(GROUPS)),("Tarea",task,GROUPS[group.get()]))):
+        fields.columnconfigure(col, weight=1+col, uniform="form")
+        field = tk.Frame(fields, bg=inner["bg"])
+        field.grid(row=0,column=col,sticky="ew",padx=(0,6) if not col else 0)
+        label(field,title,color=MUTED,size=9)
+        box = ttk.Combobox(field, width=8, values=values, textvariable=variable, state="readonly")
+        box.pack(fill="x")
+        if col == 0:
             category = box
+    options = tk.Frame(inner, bg=inner["bg"])
+    selected = {name: tk.BooleanVar(value=i == 0) for i, name in enumerate(CATEGORIES)}
+    for name, variable in selected.items():
+        ttk.Checkbutton(options, text=name, variable=variable, command=lambda: changed()).pack(anchor="w")
+    options.pack(fill="x")
     actions = tk.Frame(inner, bg=inner["bg"])
     actions.pack(fill="x")
     answer, content = card(parent, "Resultado", "")
@@ -152,7 +163,11 @@ def build_maintenance(parent, navigate):
         output.insert("1.0", text)
         output.configure(state="disabled")
 
+    from .preview import PreviewPages
+    pages = PreviewPages(content,show)
+
     def changed(*_):
+        pages.reset(())
         nonlocal plan
         plan = None
         confirm.configure(text="Confirmar")
@@ -160,6 +175,9 @@ def build_maintenance(parent, navigate):
         confirm.pack_forget()
         action.pack(side="left")
         name = task.get()
+        options.pack_forget()
+        if name == "Limpiar temporales antiguos":
+            options.pack(fill="x", before=actions)
         state.set("Selecciona Consultar para obtener una lectura." if name not in REPAIR else
                   "SFC y DISM requieren abrir JHK como administrador.")
         action.configure(text="Revisar operación" if name in REPAIR else
@@ -186,15 +204,26 @@ def build_maintenance(parent, navigate):
         for selector in (box, category):
             selector.configure(state="readonly")
         action.state(["!disabled"])
+        for check in options.winfo_children():
+            check.state(["!disabled"])
         state.set(task.get() + (" · consulta fallida" if error else " · finalizado"))
-        if not error and isinstance(data, list):
-            plan = data
-            size = sum(item.identity[2] for item in plan)
-            state.set(f"{len(plan)} archivos .tmp de más de 7 días · {size/2**20:.2f} MiB")
-            show("\n".join(item.name for item in plan) or "No hay archivos que cumplan los criterios.")
+        if not error and isinstance(data, dict):
+            plan = {name: result for name, result in data.items() if isinstance(result, tuple) and result[1]}
+            lines = []
+            for name, result in data.items():
+                if isinstance(result, str):
+                    lines.append(f"{name} · {result}")
+                    continue
+                folder, items = result
+                size = sum(item.identity[2] for item in items)
+                lines.append(f"{name} · {len(items)} archivos · {size/2**20:.2f} MiB")
+
+            state.set("Revisa la lista antes de confirmar la eliminación definitiva.")
+            pages.reset(plan.values(),"\n".join(lines))
             if plan:
                 action.pack_forget()
-                confirm.configure(text="Eliminar definitivamente")
+                count = sum(len(items) for _,items in plan.values())
+                confirm.configure(text=f"Eliminar {count} " + ("archivo" if count==1 else "archivos"))
                 confirm.pack(side="left")
                 discard.pack(side="left", padx=6)
         else:
@@ -205,17 +234,34 @@ def build_maintenance(parent, navigate):
         if job:
             return
         name = task.get()
+        pages.reset(())
         approved = plan
         plan = None
         repairing = name in REPAIR or bool(approved)
         cancel.clear()
+        categories = [key for key, var in selected.items() if var.get()]
+        if name == "Limpiar temporales antiguos" and not categories:
+            state.set("Selecciona al menos una categoría.")
+            return
         def work():
             if name == "Limpiar temporales antiguos":
-                folder = temp_folder()
                 if approved is None:
-                    return scan(folder)
-                count, size, skipped = clean(folder, approved)
-                return f"Eliminados: {count} · Tamaño lógico: {size/2**20:.2f} MiB · Omitidos: {skipped}"
+                    result = {}
+                    for category, folder in locations().items():
+                        if category not in categories:
+                            continue
+                        try:
+                            result[category] = (folder, scan(folder, category))
+                        except FileNotFoundError:
+                            result[category] = (folder, [])
+                        except OSError as exc:
+                            result[category] = f"Sin lectura: {exc}"
+                    return result
+                lines = []
+                for category, (folder, items) in approved.items():
+                    count, size, skipped, reasons = clean(folder, items, category)
+                    lines.append(f"{category} · Eliminados: {count} · Tamaño lógico: {size/2**20:.2f} MiB · Omitidos: {skipped} {reasons}")
+                return "\n".join(lines)
             return run_repair(name) if name in REPAIR else read_tool(name, cancel)
         job = SingleFlight(work)
         job.request()
@@ -223,6 +269,8 @@ def build_maintenance(parent, navigate):
         confirm.pack_forget()
         action.pack(side="left")
         action.state(["disabled"])
+        for check in options.winfo_children():
+            check.state(["disabled"])
         for selector in (box, category):
             selector.configure(state="disabled")
         state.set(f"{name} · en curso")
@@ -244,8 +292,16 @@ def build_maintenance(parent, navigate):
 
     action = ttk.Button(actions, text="Consultar", command=select, style="Accent.TButton")
     action.pack(side="left")
-    confirm = ttk.Button(actions, text="Confirmar", command=run)
-    discard = ttk.Button(actions, text="Cancelar", command=changed)
+    decision = tk.Frame(content, bg=content["bg"])
+    decision.pack(fill="x", pady=(8,0))
+    def review_action():
+        name = task.get()
+        target = " ".join(REPAIR[name]) if name in REPAIR else f"{sum(len(items) for _,items in (plan or {}).values())} archivos seleccionados"
+        if action_help.confirm(parent,name,target):
+            run()
+
+    confirm = ttk.Button(decision, text="Confirmar", command=review_action, style="Accent.TButton")
+    discard = ttk.Button(decision, text="Cancelar", command=changed)
     category.bind("<<ComboboxSelected>>", choose)
     box.bind("<<ComboboxSelected>>", changed)
     def can_close():
@@ -259,4 +315,25 @@ def build_maintenance(parent, navigate):
         if job:
             job.close()
         return True
-    return can_close
+    def open_cleanup():
+        navigate("Mantenimiento")
+        if not job:
+            group.set("Almacenamiento")
+            choose(None)
+            run()
+    def open_tool(name):
+        if name in ("Procesos", "Programas de inicio"):
+            navigate("Procesos" if name == "Procesos" else "Inicio")
+            return
+        if name == "Limpiar temporales antiguos":
+            open_cleanup()
+            return
+        navigate("Mantenimiento")
+        if not job:
+            group.set(next(key for key, names in GROUPS.items() if name in names))
+            choose(None)
+            task.set(name)
+            changed()
+            if name not in REPAIR:
+                run()
+    return can_close, open_cleanup, open_tool

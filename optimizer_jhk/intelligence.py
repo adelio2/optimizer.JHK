@@ -26,6 +26,7 @@ class Finding:
     benefit: str
     risk: str
     reversal: str
+    tool: str = "Procesos"
 
 
 @dataclass(frozen=True)
@@ -118,7 +119,7 @@ def evaluate(disk, startup, status, memory, rows, history, now):
             findings.append(Finding("Poco espacio en la unidad de Windows", evidence,
                 "Alta" if points == 0 else "Media", "Revisa Almacenamiento y selecciona los elementos prescindibles.",
                 "Más espacio para aplicaciones y actualizaciones.", "Eliminar archivos personales puede causar pérdida de datos.",
-                "Depende de la papelera o de una copia de seguridad."))
+                "Depende de la papelera o de una copia de seguridad.", "Limpiar temporales antiguos"))
     check("Espacio", 30, points, evidence)
     state = status.get("integrity")
     states = {"Healthy": (30, "DISM CheckHealth · sin marca de corrupción"),
@@ -130,7 +131,7 @@ def evaluate(disk, startup, status, memory, rows, history, now):
         findings.append(Finding("Windows marcó la imagen como dañada", evidence, "Alta",
             "Guarda una copia y revisa la imagen con soporte o DISM según su estado.",
             "Recuperar la integridad de componentes.", "La reparación puede tardar o requerir un medio de instalación.",
-            "Recuperación mediante copia o imagen previa."))
+            "Recuperación mediante copia o imagen previa.", "DISM · analizar imagen"))
     count = status.get("updates")
     valid = type(count) is int and count >= 0
     evidence = f"{count} actualizaciones asignadas en el catálogo local" if valid else unknown
@@ -138,7 +139,7 @@ def evaluate(disk, startup, status, memory, rows, history, now):
     if valid and count:
         findings.append(Finding("Actualizaciones registradas como pendientes", evidence, "Revisión",
             "Abre Windows Update y confirma su vigencia.", "Aplicar correcciones disponibles.",
-            "La instalación puede exigir reiniciar.", "La posibilidad de desinstalar depende del paquete."))
+            "La instalación puede exigir reiniciar.", "La posibilidad de desinstalar depende del paquete.", "Windows Update"))
     pending = status.get("restart")
     check("Mantenimiento", 10, (5 if pending else 10) if type(pending) is bool else None,
           ("Windows Update requiere reiniciar" if pending else "Windows Update no solicita reinicio")
@@ -146,7 +147,7 @@ def evaluate(disk, startup, status, memory, rows, history, now):
     if pending is True:
         findings.append(Finding("Reinicio pendiente", "Windows Update SystemInfo · RebootRequired", "Revisión",
             "Guarda el trabajo y programa el reinicio.", "Completar operaciones pendientes.",
-            "Se cerrarán aplicaciones abiertas.", "El reinicio no se puede deshacer."))
+            "Se cerrarán aplicaciones abiertas.", "El reinicio no se puede deshacer.", "Windows Update"))
     points, evidence = None, unknown
     if startup is not None:
         commands = [e.command for e in startup if e.enabled and isinstance(e.command, str)]
@@ -158,7 +159,7 @@ def evaluate(disk, startup, status, memory, rows, history, now):
             findings.append(Finding("Entradas de inicio para revisar", evidence + f" · {repeats} repeticiones exactas",
                 "Informativa", "Compara las entradas de inicio y desactiva solo las que reconozcas.",
                 "Evitar intentos de inicio redundantes.", "Una aplicación podría dejar de iniciarse.",
-                "Restaurar la entrada desde Aplicaciones de inicio."))
+                "Restaurar la entrada desde Aplicaciones de inicio.", "Programas de inicio"))
     check("Inicio (Run)", 10, points, evidence)
 
     sample = {(r.pid, r.created): r.working_set for r in rows if r.created}

@@ -13,9 +13,25 @@ class StartupEntry:
     name: str
     command: str
     enabled: bool
+    source: str = "Registro"
+    signature: object = None
+    editable: bool = True
+    running: str = "Sin verificar"
+    windows_state: str = ""
+    delay: str = ""
+    can_delay: bool = False
 
 
 def describe_startup(entry):
+    if entry.windows_state:
+        return f"{entry.source} · {entry.name}\nWindows controla este bloqueo. Puedes reactivarla desde Configuración → Aplicaciones → Inicio."
+    if entry.source != "Registro":
+        effect = ("Mover el archivo fuera de Inicio." if entry.enabled else "Devolver el archivo a Inicio.")
+        if entry.source == "Tarea de inicio":
+            effect = ("Desactivar" if entry.enabled else "Reactivar") + " el disparo de la tarea."
+        if entry.delay:
+            effect += f" Retraso tras iniciar sesión: {entry.delay}."
+        return f"{entry.source} · {entry.command}\n" + (effect if entry.editable else "Solo lectura: tarea protegida, de otra cuenta o con otros disparadores.")
     source = ("Registro de inicio de tu cuenta" if entry.enabled
               else "Copia guardada por optimizer.JHK al desactivar esta entrada")
     command = entry.command.strip() if isinstance(entry.command, str) else ""
@@ -55,7 +71,7 @@ def list_startup():
 
 
 def disable(name, expected):
-    if not name or len(name) > 16383 or "\\" in name:
+    if not name or len(name) > 16383:
         raise ValueError("Nombre de entrada inválido")
     active, disabled = _items(RUN), _items(BACKUP)
     if name not in active or active[name][0] != expected or name in disabled:

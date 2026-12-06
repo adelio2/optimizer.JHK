@@ -27,7 +27,12 @@ class TempCleanupTests(unittest.TestCase):
             later = folder / "later.tmp"
             later.write_bytes(b"456")
             os.utime(later, (old, old))
-            with (folder / "busy.tmp").open("rb"):
-                self.assertEqual(clean(folder, plan), (1, 3, 2))
+            from unittest.mock import patch
+            with self.assertRaises(PermissionError):
+                clean(folder,plan)
+            with patch("optimizer_jhk.cleanup.locations",return_value={"Temporales (.tmp, 7 días)":folder}), (folder / "busy.tmp").open("rb"):
+                count,size,skipped,reasons = clean(folder, plan)
+                self.assertEqual((count,size,skipped),(1,3,2))
+                self.assertIn("En uso",reasons)
             self.assertEqual({p.name for p in folder.iterdir()}, {
                 "changed.tmp", "busy.tmp", "recent.tmp", "keep.txt", "folder.tmp", "later.tmp"})

@@ -2,17 +2,17 @@
 import tkinter as tk
 from tkinter import ttk
 
-BG = "#111722"
-SIDE = "#0e131e"
-CARD = "#1b2433"
-BORDER = "#334157"
-TEXT = "#edf2fa"
+BG = "#111618"
+SIDE = "#12191c"
+CARD = "#1c2428"
+BORDER = "#334145"
+TEXT = "#edf2f8"
 MUTED = "#abbad0"
-ACCENT = "#87adff"
-BLUE = "#81cadf"
+ACCENT = "#83d7bb"
+BLUE = "#91bce6"
 
 
-def label(parent, text=None, *, variable=None, size=10, color=TEXT, bold=False, family="Inter"):
+def label(parent, text=None, *, variable=None, size=10, color=TEXT, bold=False, family="Segoe UI"):
     options = {"textvariable": variable} if variable is not None else {"text": text}
     widget = tk.Label(parent, bg=parent.cget("bg"), fg=color,
                       font=(family, size, "bold" if bold else "normal"),

@@ -1,38 +1,28 @@
-# Estado de validación — 19 de noviembre de 2026
+# Validación de la RC6
 
-## Monitor 0.2 · 20 de noviembre de 2026
+Entorno de referencia: Windows 11 x64, Python 3.14.3 y Tkinter. La versión portátil utiliza las dependencias de requirements-build.txt.
 
-Verificado en Windows 11 x64 con muestras reales de RAM, CPU, disco y memoria por proceso. Pasaron 31 pruebas de lógica y la comprobación gráfica con lecturas lentas, fallos parciales, pausa, cierre y disposición en una y dos columnas. El ejecutable portátil abrió su ventana, respondió y cerró en este equipo. Su conjunto de trabajo observado con la ventana minimizada fue de 33,7 MiB en una muestra. Queda pendiente la verificación en una instalación limpia de otro equipo y en ARM64. Las anotaciones siguientes describen versiones anteriores.
+| Comprobación | Evidencia y alcance |
+| --- | --- |
+| Lógica | Suite de unittest. Incluyen planes de limpieza obsoletos, restauración de inicio, fallos parciales y cambios de prioridad. Algunos casos sustituyen APIs de Windows para aislar los cambios. |
+| Interfaz | tests/ui_smoke.py ejecuta Tk, comprueba el flujo de confirmación y verifica el traslado y la restauración de un archivo en una carpeta temporal. |
+| Procesos | En una sesión normal se probó bajar y restaurar la prioridad de un proceso temporal propio, cargar su perfil y cerrarlo. |
+| Consultas reales | En el equipo de desarrollo respondieron las consultas de inicio, plan de energía, paginación y disco. |
+| Pendiente | Reprogramar una tarea diaria y pausar y reanudar una transferencia BITS en una VM con elementos de prueba. Validar el portátil en otro equipo Windows limpio. Medir el impacto comparativo sobre el rendimiento. |
 
-Entorno: Python 3.14.3, Tkinter 8.6, Windows, ejecución sin paquetes externos.
+## Medición local RC6
 
-## Alcance
+[Resultados locales](benchmark-rc6.json). Dos ventanas de 30 segundos, cinco segundos iniciales de calentamiento. Se mide el proceso Python que ejecuta Tk, incluidos los callbacks de medición. La CPU se expresa respecto de un núcleo y excluye procesos auxiliares. El retraso máximo mide la demora adicional de un callback cada 100 ms. El cambio de RAM disponible tras cerrar el proceso temporal corresponde a todo el sistema.
 
-- Pruebas unitarias de métricas, conversión de páginas a bytes, errores de API
-  sustituida, aprobación, planes obsoletos, reversión y detención tras fallo.
-- Ejecución de consola con --demo.
-- Prueba de controles Tkinter en ventana oculta: inicio ficticio, vista previa,
-  aprobación, rechazo sin aprobación, fallo con reversión y reinicio del laboratorio.
-  El lector real se sustituyó por una función que falla si alguien lo invoca.
+Repetir en una sesión normal de Windows con el entorno activado: python -B tools/benchmark.py.
 
-Estas pruebas se ejecutan como programas normales en el equipo de desarrollo,
-con efectos simulados en objetos en memoria. No constituyen pruebas dentro de una VM.
-No se han invocado consultas de memoria real ni acciones modificadoras del sistema.
+## Repetir la verificación
 
-## Pendiente
+En Windows x64 con escritorio interactivo, desde la raíz, instala las dependencias según el README y ejecuta:
 
-- Escalado DPI en varios monitores, navegación completa por teclado y lectores de pantalla.
-- Integración de la API de lectura en una VM y comparación con contadores de Windows.
-- Medición del consumo propio de la herramienta.
-- Empaquetado, firma, licencia definitiva y publicación.
-- Toda optimización real y su validación en una VM aislada.
+```powershell
+.\.venv\Scripts\python.exe -B -m unittest discover -s tests
+.\.venv\Scripts\python.exe -B tests/ui_smoke.py
+```
 
-No hay evidencia todavía de que esta aplicación mejore el rendimiento del sistema.
-
-## Actualización de interfaz
-
-Se revisaron visualmente las pantallas Resumen, Laboratorio y Actividad en Windows.
-Se adoptó una identidad original azul/turquesa con tarjetas y barra lateral, inspirada
-en la organización de la referencia aportada por el usuario. No se incorporaron sus
-imágenes, logotipo ni código. La aplicación sigue utilizando solo la biblioteca estándar.
-Las pruebas gráficas cubren navegación, tarjetas, historial y el flujo de simulación.
+El tamaño de un grupo de pruebas y el funcionamiento del ejecutable son evidencia técnica. La adopción pública del proyecto requiere datos independientes como descargas o contribuciones.

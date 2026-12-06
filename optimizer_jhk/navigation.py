@@ -4,7 +4,7 @@ from tkinter import ttk
 from .widgets import ACCENT, BG, BORDER, CARD, MUTED, SIDE, TEXT
 
 
-SECTIONS = ("Equipo", "Procesos", "Inicio", "Mantenimiento", "Análisis", "Informe")
+SECTIONS = ("Equipo", "Procesos", "Inicio", "Mantenimiento", "Análisis", "Informe", "Rendimiento")
 
 
 class Workspace:
@@ -23,26 +23,31 @@ class Workspace:
         tk.Label(brand, text="optimizer.JHK", bg=SIDE, fg=TEXT,
                  font=("Segoe UI", 11, "bold")).pack(side="left")
         self.nav = []
-        self.heading(self.rail, "ESPACIO DE TRABAJO")
-        for i, title in enumerate(SECTIONS):
-            if i == 3:
-                tk.Frame(self.rail, bg=BORDER, height=1).pack(fill="x", padx=15, pady=10)
-                self.heading(self.rail, "HERRAMIENTAS")
+        self.primary_routes = ((0,"Mi equipo"),(3,"Limpieza"),(2,"Inicio"),(6,"Rendimiento"))
+        for i, title in self.primary_routes:
             strip = tk.Frame(self.rail, bg=SIDE)
             strip.pack(fill="x", padx=8, pady=2)
             indicator = tk.Frame(strip, width=3, bg=SIDE)
             indicator.pack(side="left", fill="y")
+            symbol = ("\ue770", "\ue9d9", "\ue7e8", "\ue90f", "\ue9d2", "\ue8a5", "\ue9d9")[i]
+            icon = tk.Label(strip, text=symbol, font=("Segoe MDL2 Assets", 12), bg=SIDE, fg=MUTED, padx=7)
+            icon.pack(side="left", fill="y")
+            icon.bind("<Button-1>", lambda event,n=i: self.tabs.select(n))
             button = self.link(strip, title, lambda n=i: self.tabs.select(n))
-            self.nav.append((indicator, button))
+            self.nav.append((i, indicator, button, icon))
         self.main = tk.Frame(root, bg=BG, padx=18, pady=14)
         self.main.pack(side="left", fill="both", expand=True)
         bar = tk.Frame(self.main, bg=BG)
         bar.pack(fill="x", pady=(0, 12))
-        self.title = tk.Label(bar, bg=BG, fg=TEXT, font=("Segoe UI", 22, "bold"))
+        self.title = tk.Label(bar, bg=BG, fg=TEXT, font=("Segoe UI", 18, "bold"))
         self.title.pack(side="left")
+        tk.Frame(self.main, height=1, bg=BORDER).pack(fill="x", pady=(0,8))
+        from .action_help import show_guide
+        ttk.Button(bar,text="Guía",command=lambda:show_guide(root)).pack(side="right",padx=4)
+        ttk.Button(bar,text="Informe",command=lambda:self.tabs.select(5)).pack(side="right")
         self.menu_button = ttk.Menubutton(bar, text="Menú")
         menu = tk.Menu(self.menu_button, tearoff=False, bg=CARD, fg=TEXT)
-        for index, title in enumerate(SECTIONS):
+        for index, title in self.primary_routes:
             menu.add_command(label=title, command=lambda i=index: self.tabs.select(i))
         self.menu_button.configure(menu=menu)
         self.tabs = ttk.Notebook(self.main, style="Workspace.TNotebook")
@@ -67,10 +72,12 @@ class Workspace:
 
     def selected(self, *_):
         index = self.tabs.index("current")
-        self.title.configure(text=("Mi equipo", "Procesos", "Inicio de sesión", "Mantenimiento", "Análisis del equipo", "Informe del equipo")[index])
-        for i, (line, button) in enumerate(self.nav):
-            line.configure(bg=ACCENT if i==index else SIDE)
-            button.configure(bg="#233551" if i==index else SIDE, fg=ACCENT if i==index else TEXT)
+        self.title.configure(text=("Mi equipo", "Procesos", "Inicio de sesión", "Limpieza y mantenimiento", "Análisis del equipo", "Informe del equipo", "Rendimiento")[index])
+        active = 6 if index in (1,4) else index
+        for i, line, button, icon in self.nav:
+            icon.configure(bg="#233551" if i==active else SIDE, fg=ACCENT if i==active else MUTED)
+            line.configure(bg=ACCENT if i==active else SIDE)
+            button.configure(bg="#233551" if i==active else SIDE, fg=ACCENT if i==active else TEXT)
 
     def resize(self, event):
         if event.widget is not self.root:
@@ -81,7 +88,7 @@ class Workspace:
         self.compact = compact
         if compact:
             self.rail.pack_forget()
-            self.menu_button.pack(side="right")
+            self.menu_button.pack(side="right",padx=4)
         else:
             self.rail.pack(side="left", fill="y", before=self.main)
             self.menu_button.pack_forget()

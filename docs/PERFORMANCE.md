@@ -1,5 +1,7 @@
 # Presupuesto de recursos de optimizer.JHK 0.5
 
+Referencia histórica de la versión 0.5. La RC5 requiere una nueva medición comparativa.
+
 Objetivos de ingeniería en Windows x64. Se miden por separado el reposo, el refresco
 de métricas y el análisis manual. El proceso de PowerShell del análisis avanzado
 cuenta como coste adicional durante la consulta.

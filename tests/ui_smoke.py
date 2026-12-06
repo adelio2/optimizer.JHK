@@ -98,9 +98,9 @@ def main():
                     assert link.winfo_width() >= font.measure(link["text"]) + 10, link["text"]
             from optimizer_jhk.cleanup import Candidate
             previews = [Candidate("cache.tmp", (1, 1, 100, 0))]
-            with patch("optimizer_jhk.maintenance.temp_folder", return_value=Path("build")), \
+            with patch("optimizer_jhk.action_help.confirm",return_value=True), patch("optimizer_jhk.maintenance.locations", return_value={"Temporales (.tmp, 7 días)": Path("build")}), \
                  patch("optimizer_jhk.maintenance.scan", return_value=previews), \
-                 patch("optimizer_jhk.maintenance.clean", return_value=(1,100,0)) as clean:
+                 patch("optimizer_jhk.maintenance.clean", return_value=(1,100,0,'')) as clean:
                 buttons = [w for w in controls(page) if isinstance(w, ttk.Button)]
                 confirm = next(w for w in buttons if w["text"] == "Confirmar")
                 discard = next(w for w in buttons if w["text"] == "Cancelar")
@@ -114,7 +114,30 @@ def main():
                 pump_until(root, confirm.winfo_ismapped)
                 confirm.invoke()
                 pump_until(root, lambda: links[0].instate(["!disabled"]))
-                clean.assert_called_once_with(Path("build"), previews)
+                clean.assert_called_once_with(Path("build"), previews, "Temporales (.tmp, 7 días)")
+            home = app.home
+            tabs.select(0)
+            root.update()
+            group = "Temporales (.tmp, 7 días)"
+            inventory = ({group:(Path("build"),previews)}, [], [])
+            with patch("optimizer_jhk.action_help.confirm",return_value=True), patch("optimizer_jhk.home_review.inspect_pc", return_value=inventory), \
+                 patch("optimizer_jhk.home_review.cleanup.clean",return_value=(1,100,0,'')) as remove:
+                home.primary.invoke()
+                pump_until(root, lambda: home.job is None)
+                assert "100 B" in home.title["text"]
+                home.primary.invoke()
+                assert home.primary["text"] == "Eliminar 1 archivo"
+                home.secondary.invoke()
+                remove.assert_not_called()
+                home.primary.invoke()
+                home.primary.invoke()
+                pump_until(root,lambda:home.job is None)
+                remove.assert_called_once_with(Path("build"),previews,group)
+                assert "100 B" in home.title["text"] and "0 omitidos" in home.note["text"]
+                home.primary.invoke()
+                assert "omitidos 0" in home.details.winfo_children()[0]["text"]
+            home.reviewed(({},[],["Inicio: acceso denegado"]))
+            assert "parcial" in home.title["text"] and "acceso denegado" in home.note["text"]
             root.tk.call("tk", "scaling", original_scale)
             with patch("optimizer_jhk.premium_services.ProcessManagerService.sample", return_value=[]):
                 tabs.select(0)
@@ -128,6 +151,13 @@ def main():
                 assert live.leaders["ram"][1].get() == "Editor" and live.leaders["cpu"][1].get() == "Notas"
                 editor, notes = live.table.get_children()
                 live.table.selection_set(editor)
+                live.add_to_group()
+                assert live.group == {(8, 1):"Editor"}
+                with patch("optimizer_jhk.action_help.confirm",return_value=False):
+                    live.run_group()
+                    assert live.action is None and len(live.group) == 1
+                live.clear_group()
+                assert live.group_run.instate(["disabled"])
                 with patch.object(live.table, "item", side_effect=AssertionError("Reescritura al ordenar")):
                     live.sort_by("ram")
                     assert live.table.get_children() == (notes, editor)
@@ -142,15 +172,49 @@ def main():
                 live.query.set("inexistente")
                 assert not live.table.get_children() and live.proc_buttons[0].instate(["disabled"])
                 buttons = [w["text"] for w in controls(app.page.body) if isinstance(w, ttk.Button)]
-                assert "Rendimiento" in buttons and "Ver detalles" not in buttons
-                with patch("optimizer_jhk.ui.list_startup", return_value=[]) as read:
-                    tabs.select(2)
-                    root.update()
-                    read.assert_called_once()
+                assert (6, "Rendimiento") in app.workspace.primary_routes and "Ver detalles" not in buttons
+                from tempfile import TemporaryDirectory
+                from optimizer_jhk import startup_sources
+                from optimizer_jhk.startup import StartupEntry
+                locked = StartupEntry("Tarea protegida", "demo", True, "Tarea de inicio", editable=False)
+                scratch = Path(__file__).resolve().parents[1] / "build"
+                scratch.mkdir(exist_ok=True)
+                with TemporaryDirectory(dir=scratch) as folder:
+                    active, saved = Path(folder)/"Inicio", Path(folder)/"Desactivado"
+                    active.mkdir()
+                    program = active/"Aplicación de prueba.lnk"
+                    program.write_bytes(b"local test")
+                    def read_test_sources():
+                        return startup_sources.folder_entries(False) + [locked], []
+                    with patch.object(startup_sources, "folders", return_value=(active, saved)), \
+                         patch("optimizer_jhk.ui.list_sources", side_effect=read_test_sources), \
+                         patch("optimizer_jhk.premium_services.record"), \
+                         patch("optimizer_jhk.action_help.confirm", return_value=True):
+                        tabs.select(2)
+                        root.update()
+                        pump_until(root, lambda: app.startup_loaded and app.startup_job is None)
+                        tree = app.startup_box
+                        assert len(tree.get_children()) == 1
+                        tree.selection_set("0")
+                        root.update()
+                        assert tree.set("0","state") == "Activado" and app.disable_button.instate(["!disabled"])
+                        app.disable_button.invoke()
+                        pump_until(root, lambda: app.startup_job is None)
+                        root.update()
+                        assert not program.exists() and (saved/program.name).is_file()
+                        assert tree.set("0","state") == "Desactivado" and app.restore_button.instate(["!disabled"])
+                        app.restore_button.invoke()
+                        pump_until(root, lambda: app.startup_job is None)
+                        assert program.read_bytes() == b"local test" and tree.set("0","state") == "Activado"
+                        app.show_protected.set(True)
+                        app.filter_startup()
+                        tree.selection_set("1")
+                        root.update()
+                        assert app.disable_button.instate(["disabled"]) and "Solo lectura" in app.startup_list.get()
                 tabs.select(0)
                 root.update()
 
-            from optimizer_jhk.intelligence import Analysis
+            from optimizer_jhk.intelligence import Analysis, Check
             def delayed(cancel, progress):
                 progress("Probando cancelación")
                 cancel.wait(1)
@@ -162,10 +226,16 @@ def main():
                 app.health.stop.invoke()
                 pump_until(root, lambda: not app.health.worker.busy)
                 assert "cancelado" in app.health.status.get()
-            with patch("optimizer_jhk.health_view.Analyzer.collect", return_value=Analysis((), (), "Prueba")):
+            with patch("optimizer_jhk.health_view.Analyzer.collect", return_value=Analysis((Check("Inicio (Run)", 10, 10, "Un comando válido"),), (), "Prueba")):
                 app.health.start()
                 pump_until(root, lambda: not app.health.worker.busy)
                 assert app.health.result.timestamp == "Prueba"
+                assert "1 de 1" in app.health.score["text"]
+                app.health.tool.invoke()
+                assert app.health.book.index("current") == 1
+                app.health.check_action.invoke()
+                root.update()
+                assert tabs.index("current") == 2
             with patch("optimizer_jhk.report.collect_report", return_value=("Prueba", [("Sistema", [("CPU", "Muestra")])])):
                 tabs.select(5)
                 root.update()
