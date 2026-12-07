@@ -122,7 +122,7 @@ class ProcessManagerService(CachedService):
 
     def read(self, now):
         rows, times = [], {}
-        attrs = ["pid","name","memory_info","cpu_times","status","create_time"]
+        attrs = ["pid","name","memory_info","cpu_times","create_time"]
         for p in psutil.process_iter(attrs, ad_value=None):
             info = p.info
             key = (p.pid, info["create_time"])
@@ -133,19 +133,22 @@ class ProcessManagerService(CachedService):
                     cpu = max(0,100*(ticks-self.times[key])/((now-self.when)*(os.cpu_count() or 1)))
                 times[key] = ticks
             rows.append(dict(key=key, name=info["name"] or "Sin acceso", cpu=cpu,
-                             ram=info["memory_info"].rss if info["memory_info"] else None, status=info["status"]))
+                             ram=info["memory_info"].rss if info["memory_info"] else None))
         self.times = times
         return rows
 
     @staticmethod
-    def path(key):
+    def details(key):
         try:
             process = psutil.Process(key[0])
-            if key[1] and process.create_time() == key[1]:
-                return process.exe()
+            if not key[1] or process.create_time() != key[1]:
+                return "", ""
+            info = process.as_dict(attrs=["exe", "status"], ad_value="")
+            if process.is_running():
+                return info["exe"], info["status"]
         except (psutil.Error, OSError):
             pass
-        return ""
+        return "", ""
 
     @staticmethod
     def checked_process(key):

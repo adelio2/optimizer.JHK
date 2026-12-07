@@ -14,7 +14,9 @@ from tkinter.scrolledtext import ScrolledText
 from .sampling import SingleFlight
 from .cleanup import scan, clean, locations, CATEGORIES
 from . import action_help
-from .widgets import MUTED, SIDE, TEXT, card, label
+from .appearance import TOKENS
+from .design import FONT_SIZES, SPACE, font_spec
+from .widgets import ACCENT, BORDER, CARD, MUTED, SIDE, TEXT, card, fluent_select, label, set_textbox_content, themed_textbox
 
 
 REPAIR = {
@@ -132,37 +134,64 @@ def build_maintenance(parent, navigate):
     for col, (title, variable, values) in enumerate((("Área",group,tuple(GROUPS)),("Tarea",task,GROUPS[group.get()]))):
         fields.columnconfigure(col, weight=1+col, uniform="form")
         field = tk.Frame(fields, bg=inner["bg"])
-        field.grid(row=0,column=col,sticky="ew",padx=(0,6) if not col else 0)
-        label(field,title,color=MUTED,size=9)
-        box = ttk.Combobox(field, width=8, values=values, textvariable=variable, state="readonly")
+        field.grid(row=0,column=col,sticky="ew",padx=(0,SPACE["sm"]) if not col else 0)
+        label(field,title,color=MUTED,size=FONT_SIZES["caption"])
+        box = fluent_select(field, values, variable=variable, command=(lambda _v: choose(None)) if col == 0 else (lambda _v: changed()), width=180 if col == 0 else 280)
         box.pack(fill="x")
         if col == 0:
             category = box
     advice = action_help.Advice(inner,"Vista previa")
+    import customtkinter as ctk
     options = tk.Frame(inner, bg=inner["bg"])
     selected = {name: tk.BooleanVar(value=i == 0) for i, name in enumerate(CATEGORIES)}
+    category_descriptions = {
+        "Temporales (.tmp, 7 días)": "Archivos temporales antiguos en la carpeta Temp del usuario.",
+        "Registros temporales (.log, 30 días)": "Registros de actividad antiguos en la carpeta Temp del usuario.",
+        "Volcados de errores (.dmp, 30 días)": "Volcados de memoria antiguos en CrashDumps del usuario.",
+    }
+    check_widgets = []
     for name, variable in selected.items():
-        ttk.Checkbutton(options, text=name, variable=variable, command=lambda: changed()).pack(anchor="w")
-    options.pack(fill="x")
+        row = tk.Frame(options, bg=inner["bg"])
+        row.pack(fill="x", pady=(SPACE["xs"], SPACE["xs"]))
+        cb = ctk.CTkCheckBox(
+            row,
+            text=name,
+            variable=variable,
+            command=lambda: changed(),
+            fg_color=ACCENT,
+            hover_color=TOKENS["accent_hover"],
+            checkmark_color=TOKENS["accent_fg"],
+            border_color=TOKENS["border_strong"],
+            text_color=TEXT,
+            text_color_disabled=TOKENS["text_disabled"],
+            bg_color=inner["bg"],
+            font=font_spec("body", bold=True, root=parent),
+        )
+        cb.pack(anchor="w")
+        check_widgets.append(cb)
+        desc = category_descriptions.get(name, "")
+        if desc:
+            tk.Label(row, text=desc, bg=inner["bg"], fg=MUTED, font=font_spec("caption", root=parent), anchor="w", justify="left").pack(anchor="w", padx=(28, 0), pady=(2, 0))
+    options.pack(fill="x", pady=(SPACE["xs"], SPACE["sm"]))
     actions = tk.Frame(inner, bg=inner["bg"])
     actions.pack(fill="x")
     answer, content = card(parent, "Resultado", "")
     answer.pack(fill="x")
     state = tk.StringVar(value="Elige una tarea para ver su resultado aquí.")
     label(content, variable=state, color=MUTED)
-    output = ScrolledText(content, width=1, height=12, wrap="word", bg=SIDE, fg=TEXT,
-                          relief="flat", padx=10, pady=8, state="disabled", font=("Segoe UI",10))
-    output.pack(fill="both", expand=True)
+    progress = ttk.Progressbar(content, mode="indeterminate")
+    empty_msg = "Sin resultados todavía. Elige una tarea arriba y pulsa Consultar para ver la vista previa o el diagnóstico."
+    output_wrap, output = themed_textbox(content, height=6, empty_text=empty_msg)
+    output_wrap.pack(fill="both", expand=True)
     job = token = None
     repairing = False
     plan = None
     cancel = Event()
 
     def show(text):
-        output.configure(state="normal")
-        output.delete("1.0", "end")
-        output.insert("1.0", text)
-        output.configure(state="disabled")
+        lines = (text or "").splitlines()
+        output.configure(height=max(6, min(18, len(lines) + 1)) if lines else 6)
+        set_textbox_content(output, text)
 
     from .preview import PreviewPages
     pages = PreviewPages(content,show)
@@ -200,14 +229,16 @@ def build_maintenance(parent, navigate):
             token = parent.after(180, poll)
             return
         data, error = result
+        progress.stop()
+        progress.pack_forget()
         job.close()
         job = None
         repairing = False
         for selector in (box, category):
-            selector.configure(state="readonly")
+            selector.configure(state="normal")
         action.state(["!disabled"])
-        for check in options.winfo_children():
-            check.state(["!disabled"])
+        for check in check_widgets:
+            check.configure(state="normal")
         state.set(task.get() + (" · consulta fallida" if error else " · finalizado"))
         if not error and isinstance(data, dict):
             plan = {name: result for name, result in data.items() if isinstance(result, tuple) and result[1]}
@@ -272,11 +303,13 @@ def build_maintenance(parent, navigate):
         confirm.pack_forget()
         action.pack(side="left")
         action.state(["disabled"])
-        for check in options.winfo_children():
-            check.state(["disabled"])
+        for check in check_widgets:
+            check.configure(state="disabled")
         for selector in (box, category):
             selector.configure(state="disabled")
         state.set(f"{name} · en curso")
+        progress.pack(fill="x", before=output, pady=(0, SPACE["xs"]))
+        progress.start(90)
         show("Windows está procesando la solicitud.")
         token = parent.after(150, poll)
 
@@ -305,8 +338,6 @@ def build_maintenance(parent, navigate):
 
     confirm = ttk.Button(decision, text="Confirmar", command=review_action, style="Accent.TButton")
     discard = ttk.Button(decision, text="Cancelar", command=changed)
-    category.bind("<<ComboboxSelected>>", choose)
-    box.bind("<<ComboboxSelected>>", changed)
     def can_close():
         if repairing:
             navigate("Mantenimiento")

@@ -5,7 +5,9 @@ from tkinter.scrolledtext import ScrolledText
 from . import background, cleanup
 from .sampling import SingleFlight
 from . import action_help
-from .widgets import ACCENT, BG, BORDER, CARD, MUTED, SIDE, TEXT, label
+from .appearance import TOKENS
+from .design import FONT_SIZES, RADIUS, SPACE, font_spec
+from .widgets import ACCENT, BG, BORDER, CARD, MUTED, SIDE, TEXT, fluent_button, label, set_textbox_content, themed_textbox, tile
 
 
 def amount(size):
@@ -48,53 +50,111 @@ class HomeReview:
         self.apps = None
         self.plan = {}
         self.issues = []
-        self.frame = tk.Frame(parent, bg=CARD, highlightbackground=BORDER, highlightthickness=1)
-        self.frame.pack(fill="x", pady=(4,12))
-        tk.Frame(self.frame, bg=ACCENT, width=4).pack(side="left", fill="y")
-        self.inner = tk.Frame(self.frame, bg=CARD, padx=22, pady=18)
-        self.inner.pack(fill="both", expand=True)
-        self.title = label(self.inner, "Revisa tu equipo", size=21, bold=True)
+        self.frame, self.inner = tile(parent, padx=SPACE["xl"], pady=SPACE["lg"])
+        self.frame.pack(fill="x", pady=(0, SPACE["md"]))
+        self.title = label(self.inner, "Revisa tu equipo", size=FONT_SIZES["display"], bold=True)
         self.note = label(self.inner, "Comprueba cuánto espacio puedes recuperar y qué aplicaciones de inicio están abiertas.", color=MUTED)
         self.advice = action_help.Advice(self.inner,"Revisar mi equipo")
         self.progress = ttk.Progressbar(self.inner, mode="indeterminate")
+
+        self.lamps = {}
+        self.lamp_hints = {}
+        lights = tk.Frame(self.inner, bg=CARD)
+        lights.pack(fill="x", pady=(SPACE["sm"], SPACE["sm"]))
+        default_hints = {
+            "RAM": "Esperando lectura de memoria.",
+            "Disco": "Esperando lectura del disco de Windows.",
+            "Inicio": "Pulsa Revisar mi equipo para comprobar apps.",
+        }
+        for idx, key in enumerate(("RAM", "Disco", "Inicio")):
+            lights.columnconfigure(idx, weight=1, uniform="lamps")
+            box = tk.Frame(lights, bg=TOKENS["card_alt"], highlightbackground=BORDER, highlightthickness=1, padx=SPACE["md"], pady=SPACE["sm"])
+            box.grid(row=0, column=idx, sticky="nsew", padx=(0, SPACE["xs"]) if idx < 2 else 0)
+            lamp = tk.Label(box, text=f"○ {key}: sin lectura", fg=MUTED, bg=TOKENS["card_alt"], font=font_spec("body", bold=True, root=parent), anchor="w")
+            lamp.pack(fill="x")
+            hint_lbl = tk.Label(box, text=default_hints[key], fg=MUTED, bg=TOKENS["card_alt"], font=font_spec("caption", root=parent), anchor="w", justify="left", wraplength=260)
+            hint_lbl.pack(fill="x", pady=(2, 0))
+            self.lamps[key] = lamp
+            self.lamp_hints[key] = hint_lbl
+
         self.details = tk.Frame(self.inner, bg=CARD)
         self.details.pack(fill="x")
-        self.buttons = tk.Frame(self.inner, bg=CARD)
-        self.buttons.pack(fill="x", pady=(5,0))
-        import customtkinter as ctk
-        self.lamps = {}
-        lights = tk.Frame(self.inner,bg=CARD)
-        lights.pack(fill="x",before=self.buttons)
-        for key in ("RAM","Disco","Inicio"):
-            lamp = tk.Label(lights,text=f"● {key}: sin lectura",fg=MUTED,bg=CARD)
-            lamp.pack(side="left",padx=4)
-            self.lamps[key] = lamp
+
         self.scope = tk.StringVar()
-        scope_label = label(self.inner, variable=self.scope, color=TEXT)
-        scope_label.pack(before=self.buttons,fill="x",pady=5)
-        self.optimize = ctk.CTkButton(self.buttons,text="Optimizar todo",width=116,fg_color="#196653",
-                                      command=lambda:self.preview(all_categories=True))
-        self.optimize.pack(side="right")
-        self.describe_scope()
+        self._scope_open = False
+        scope_bar = tk.Frame(self.inner, bg=CARD)
+        scope_bar.pack(fill="x", pady=(SPACE["xs"], 0))
+        self.scope_toggle = ttk.Button(scope_bar, text="Ver detalle de categorías ▸", command=self._toggle_scope)
+        self.scope_toggle.pack(anchor="w")
+        self.scope_label = tk.Label(self.inner, textvariable=self.scope, bg=CARD, fg=MUTED, font=font_spec("body", root=parent), anchor="w", justify="left")
+
+        self.buttons = tk.Frame(self.inner, bg=CARD)
+        self.buttons.pack(fill="x", pady=(SPACE["md"], 0))
         self.primary = ttk.Button(self.buttons, text="Revisar mi equipo", command=self.start, style="Accent.TButton")
         self.primary.pack(side="left")
         self.secondary = ttk.Button(self.buttons)
+        self.optimize = fluent_button(self.buttons, "Optimizar todo",
+                                      lambda: self.preview(all_categories=True),
+                                      variant="secondary", width=136, height=34)
+        self.optimize.pack(side="left", padx=(SPACE["sm"], 0))
+        self.optimize_hint = tk.Label(self.buttons, text="", bg=CARD, fg=MUTED, font=font_spec("caption", root=parent), anchor="w")
+        self.optimize_hint.pack(side="left", padx=(SPACE["sm"], 0))
+        self.describe_scope()
+
         summaries = tk.Frame(parent, bg=BG)
-        summaries.pack(fill="x")
+        summaries.pack(fill="x", pady=(0, SPACE["md"]))
         self.summary = []
+        summary_cards = []
         for i, (title, action, fn) in enumerate((("Almacenamiento","Ver limpieza",open_cleanup),
                                                 ("Aplicaciones de inicio","Gestionar inicio",open_startup))):
-            summaries.columnconfigure(i, weight=1, uniform="summary")
-            item = tk.Frame(summaries, bg=CARD, padx=12, pady=12)
-            item.grid(row=0,column=i,sticky="nsew",padx=(0,4) if i==0 else (4,0))
+            outer_item, item = tile(summaries, padx=SPACE["lg"], pady=SPACE["md"])
+            summary_cards.append(outer_item)
             header = tk.Frame(item, bg=CARD)
             header.pack(fill="x")
             tk.Label(header,text=("\ueeda","\ue7b8")[i],font=("Segoe MDL2 Assets",13),
-                     bg=CARD,fg=ACCENT).pack(side="left",padx=(0,7),anchor="n")
-            label(header,title,size=11,bold=True)
-            value = label(item,"Pendiente de revisión",size=10,color=MUTED)
+                     bg=CARD,fg=ACCENT,takefocus=0).pack(side="left",padx=(0, SPACE["sm"]),anchor="n")
+            label(header,title,size=FONT_SIZES["subtitle"],bold=True)
+            value = label(item,"Pendiente de revisión",size=FONT_SIZES["body"],color=MUTED)
             self.summary.append(value)
             ttk.Button(item,text=action,command=fn).pack(anchor="w")
+
+        def _reflow_summaries(event):
+            cols = 2 if event.width >= 600 else 1
+            if getattr(summaries, "_cols", None) == cols:
+                return
+            summaries._cols = cols
+            for col in (0, 1):
+                summaries.columnconfigure(col, weight=1 if col < cols else 0, uniform="summary" if col < cols else "")
+            for idx, card_w in enumerate(summary_cards):
+                card_w.grid_forget()
+                card_w.grid(row=idx // cols, column=idx % cols, sticky="nsew",
+                            padx=(0, SPACE["xs"]) if cols == 2 and idx == 0 else (SPACE["xs"], 0) if cols == 2 else 0,
+                            pady=SPACE["xs"])
+
+        summaries.bind("<Configure>", _reflow_summaries)
+
+    def _toggle_scope(self):
+        self._scope_open = not self._scope_open
+        if self._scope_open:
+            self.scope_toggle.configure(text="Ocultar detalle de categorías ▾")
+            self.scope_label.pack(fill="x", before=self.buttons, pady=(SPACE["xs"], 0))
+        else:
+            self.scope_toggle.configure(text="Ver detalle de categorías ▸")
+            self.scope_label.pack_forget()
+
+    def set_lamp(self, key, text, color, pct=None):
+        self.lamps[key].configure(text=text, fg=color)
+        if key == "RAM":
+            msg = ("Sin lectura de memoria." if pct is None else
+                   "Queda muy poca RAM libre; cierra pestañas o apps en segundo plano." if pct < 5 else
+                   "Memoria ajustada; evita abrir programas pesados a la vez." if pct < 15 else
+                   "Memoria suficiente para trabajar con fluidez.")
+        else:
+            msg = ("Esperando lectura del disco." if pct is None else
+                   "Poco espacio libre; revisa temporales o archivos grandes." if pct < 5 else
+                   "Espacio moderado; conviene liberar temporales." if pct < 15 else
+                   "Espacio suficiente en la unidad de Windows.")
+        self.lamp_hints[key].configure(text=msg)
 
     def describe_scope(self, measured=False):
         lines = ["Limpieza incluida en Optimizar todo"]
@@ -111,8 +171,15 @@ class HomeReview:
                 available |= bool(items)
         lines.append("Elige Revisar mi equipo para calcular el espacio." if not measured else
                      "Podrás elegir las categorías y confirmar antes de eliminar.")
-        self.scope.set("\\n".join(lines))
-        self.optimize.configure(state="normal" if available else "disabled")
+        self.scope.set("\n".join(lines))
+        if available:
+            self.optimize.configure(state="normal", fg_color=TOKENS["accent"], text_color=TOKENS["accent_fg"],
+                                    hover_color=TOKENS["accent_hover"], border_color=TOKENS["accent"])
+            self.optimize_hint.configure(text="")
+        else:
+            self.optimize.configure(state="disabled", fg_color=TOKENS["btn_sec_disabled_bg"],
+                                    text_color=TOKENS["btn_sec_fg"], border_color=BORDER)
+            self.optimize_hint.configure(text="Sin archivos candidatos para limpiar." if measured else "Ejecuta una revisión primero.")
 
     def optimize_all(self):
         def ready(result):
@@ -184,7 +251,17 @@ class HomeReview:
                              "Revisión parcial" if self.issues else "Revisión completada", fg=TEXT)
         self.summary[0].configure(text=f"{count} archivos encontrados" if self.plan else "Sin lectura")
         apps = len(self.apps or [])
-        self.lamps["Inicio"].configure(text="● Inicio: " + ("sin lectura" if self.apps is None else f"{apps} para revisar" if apps else "sin coincidencias"),fg=MUTED if self.apps is None else "#c18a26" if apps else "#329778")
+        if self.apps is None:
+            lamp_text, lamp_color = "○ Inicio: sin lectura", MUTED
+            lamp_msg = "No se pudo consultar el registro Run."
+        elif apps:
+            lamp_text, lamp_color = f"▲ Inicio: {apps} para revisar", TOKENS["status_warn"]
+            lamp_msg = "Hay apps de inicio abiertas ahora; puedes pasarlas a inicio manual."
+        else:
+            lamp_text, lamp_color = "✓ Inicio: sin coincidencias", TOKENS["status_ok"]
+            lamp_msg = "No hay apps de inicio ocupando sesión ahora."
+        self.lamps["Inicio"].configure(text=lamp_text, fg=lamp_color)
+        self.lamp_hints["Inicio"].configure(text=lamp_msg)
         self.summary[1].configure(text=f"{apps} coincidencias en Run" if self.apps is not None else "Sin lectura")
         messages = [f"{count} archivos disponibles para revisar." if count else "Sin archivos candidatos en las categorías consultadas."]
         if self.apps is not None:
@@ -219,10 +296,7 @@ class HomeReview:
         def selection():
             return {k:self.plan[k] for k,v in chosen.items() if v.get()}
         def render_paths(text):
-            listing.configure(state="normal")
-            listing.delete("1.0","end")
-            listing.insert("1.0",text)
-            listing.configure(state="disabled")
+            set_textbox_content(listing, text)
         def update():
             pages.reset(selection().values())
             self.primary.configure(text=f"Eliminar {pages.total} " + ("archivo" if pages.total==1 else "archivos"))
@@ -231,8 +305,8 @@ class HomeReview:
             if items:
                 chosen[k]=tk.BooleanVar(value=all_categories or k==cleanup.DEFAULT)
                 ttk.Checkbutton(self.details,text=f"{k} · {len(items)}",variable=chosen[k],command=update).pack(anchor="w")
-        listing=ScrolledText(self.details, height=5,width=1,wrap="word", bg=SIDE,fg=TEXT,relief="flat",font=("Segoe UI",9))
-        listing.pack(fill="x",pady=7)
+        box_wrap, listing = themed_textbox(self.details, height=5, empty_text="Selecciona una categoría para ver las rutas.")
+        box_wrap.pack(fill="x",pady=SPACE["sm"])
         from .preview import PreviewPages
         pages = PreviewPages(self.details,render_paths)
         def apply():
@@ -248,11 +322,12 @@ class HomeReview:
 
     def finished(self, results):
         self.plan = {}
+        self.optimize.configure(state="disabled", fg_color=TOKENS["btn_sec_disabled_bg"], border_color=BORDER)
         deleted = sum(row[1] for row in results)
         size = sum(row[2] for row in results)
         skipped = sum(row[3] for row in results)
         self.title.configure(text=f"{amount(size)} eliminados" if deleted else "Sin archivos eliminados",
-                             fg="#92d5ae" if deleted else TEXT)
+                             fg=TOKENS["status_ok"] if deleted else TEXT)
         self.note.configure(text=f"{deleted} archivos eliminados · {skipped} omitidos. Tamaño lógico de los archivos.")
         self.summary[0].configure(text=f"{amount(size)} eliminados")
         def result_details():
@@ -263,6 +338,10 @@ class HomeReview:
         self.action("Ver resultado",result_details,("Revisar de nuevo",self.start))
 
     def close(self):
+        try:
+            self.progress.stop()
+        except tk.TclError:
+            pass
         if self.token is not None:
             self.frame.after_cancel(self.token)
         if self.job:

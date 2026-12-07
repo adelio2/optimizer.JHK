@@ -11,7 +11,8 @@ from .live_metrics import LiveSampler
 from .processes import top_processes
 from .sampling import SingleFlight
 from .startup import list_startup
-from .widgets import BG, CARD, MUTED, TEXT, card, label
+from .design import SPACE, font_spec
+from .widgets import BG, CARD, MUTED, TEXT, card, fluent_select, label
 
 
 def registry_text(path, name):
@@ -104,12 +105,11 @@ class ReportView:
         label(parent, variable=self.status, color=MUTED)
         picker = tk.Frame(parent,bg=BG)
         picker.pack(fill="x",pady=(0,8))
-        tk.Label(picker,text="Mostrar sección",bg=BG,fg=MUTED).pack(side="left",padx=(0,8))
-        self.section = ttk.Combobox(picker, state="readonly", values=("Todas",))
+        tk.Label(picker,text="Mostrar sección",bg=BG,fg=MUTED,font=font_spec("body", root=parent)).pack(side="left",padx=(0,SPACE["sm"]))
+        self.section = fluent_select(picker, ("Todas",), command=lambda _v: self.filter_sections(), width=220)
         self.section.set("Todas")
         self.section.pack(side="left",fill="x",expand=True)
         self.panels = {}
-        self.section.bind("<<ComboboxSelected>>", self.filter_sections)
         self.sheet = tk.Frame(parent, bg=BG)
         self.sheet.pack(fill="x")
         parent.bind("<Destroy>", self.close, add="+")

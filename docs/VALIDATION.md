@@ -34,3 +34,9 @@ En Windows x64 con escritorio interactivo, desde la raíz, instala las dependenc
 ```
 
 El tamaño de un grupo de pruebas y el funcionamiento del ejecutable son evidencia técnica. La adopción pública del proyecto requiere datos independientes como descargas o contribuciones.
+
+## RC14 · Navegación
+
+Las mediciones locales de RC13 y RC14 están en benchmark-rc14-before.json y benchmark-rc14-after.json. Se mide la apertura hasta que Tk atiende la navegación y dibuja la ventana. Una consulta asíncrona puede completar después. Son ejecuciones individuales de seis segundos por estado, con RAM residente media y CPU del proceso respecto a un núcleo. No incluyen procesos auxiliares de Windows ni el tiempo de extracción de PyInstaller. En la medición inicial las rutas puente Procesos y Análisis comparten nombre con sus pestañas internas; la última visita quedó registrada bajo esa clave.
+
+Antes, Rendimiento construía gráficos, sesión y tabla de procesos en la primera visita y enumeraba procesos mientras se veían las gráficas. Inicio, mantenimiento, herramientas y lectura manual ya tenían controles al arrancar. La versión nueva conserva un marco por ruta y crea su contenido en la primera visita. Los trabajos nativos ya iniciados pueden terminar en segundo plano. La grabación opcional conserva las métricas al navegar. El perfil registra los cambios de prioridad durante la sesión; las aplicaciones cerradas no se recuperan.

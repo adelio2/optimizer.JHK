@@ -1,4 +1,5 @@
 """Active UI: real metrics only, on demand, with optional bounded refresh."""
+import ctypes
 import sys
 import time
 from pathlib import Path
@@ -18,12 +19,16 @@ from .startup import describe_startup
 from .home_review import HomeReview
 from .startup_sources import list_sources, toggle
 from . import action_help
-from .widgets import ACCENT, BG, BLUE, BORDER, CARD, MUTED, SIDE, TEXT, ScrollPage, card, label
+from .appearance import TOKENS
+from .design import FONT_SIZES, SPACE, font_spec
+from .widgets import ACCENT, BG, BLUE, BORDER, CARD, MUTED, SIDE, TEXT, ScrollPage, card, fluent_select, label, tile
 
 
 class Application:
     def __init__(self, root, sampler=None, *, initial_read=True):
         self.root = root
+        root._app = self
+        self.initial_read = initial_read
         self.closed = False
         self.refresh_token = None
         self.poll_token = None
@@ -44,144 +49,184 @@ class Application:
             page = ScrollPage(tabs)
             tabs.add(page.frame, text=name)
             pages.append(page)
-        self.page, processes_page, startup_page, maintenance_page, health_page, report_page, self.performance = pages
-        self.health = None
-        self.report = None
-        self.premium = Premium(root, tabs, self.performance, processes_page)
-        self.can_close, open_cleanup, open_tool = build_maintenance(maintenance_page.body, lambda name: tabs.select(SECTIONS.index(name)))
+        self.page, processes_page, startup_page, maintenance_page, health_page, report_page, self.performance, game, session, hardware, tools = pages
+        self.health = self.report = self.extra = None
+        self.startup_job = self.startup_token = None
+        self.built = {0}
+        self.pending_startup = None
+        self.can_close = lambda: True
+        def navigate_section(name):
+            tabs.select(SECTIONS.index(name))
+        def maintenance():
+            if 3 not in self.built:
+                self.can_close, self.cleanup_link, self.tool_link = build_maintenance(maintenance_page.body, navigate_section)
+                self.built.add(3)
+        def open_cleanup():
+            maintenance()
+            self.cleanup_link()
+        def open_tool(name):
+            maintenance()
+            self.tool_link(name)
         root.bind("<MouseWheel>", lambda e: pages[tabs.index("current")].wheel(e))
         body = self.page.body
         build = sys.getwindowsversion().build
         self.device_name = f"{processor_name()} · Windows {build}"
         self.device_line = tk.StringVar(value=self.device_name)
-        label(body, variable=self.device_line, color=MUTED, size=10)
+        hw_outer, hw_inner = tile(body, padx=SPACE["lg"], pady=SPACE["sm"])
+        hw_outer.pack(fill="x", pady=(0, SPACE["sm"]))
+        hw_row = tk.Frame(hw_inner, bg=CARD)
+        hw_row.pack(fill="x")
+        tk.Label(hw_row, text="\ue770", font=("Segoe MDL2 Assets", 15), bg=CARD, fg=ACCENT, takefocus=0).pack(side="left", padx=(0, SPACE["sm"]))
+        tk.Label(hw_row, textvariable=self.device_line, bg=CARD, fg=TEXT, font=font_spec("body", bold=True, root=root), anchor="w", justify="left").pack(side="left", fill="x", expand=True)
         self.home = HomeReview(body, open_cleanup, lambda: tabs.select(startup_page.frame), self.manual_start)
-        body = self.performance.body
-        routes = tk.Frame(body,bg=BG)
-        routes.pack(fill="x",pady=(0,8))
-        self.process_link = ttk.Button(routes,text="Ver procesos",command=lambda:tabs.select(processes_page.frame))
-        self.process_link.pack(side="left")
-        ttk.Button(routes,text="Análisis del equipo",command=lambda:tabs.select(health_page.frame)).pack(side="left",padx=5)
-        ttk.Button(processes_page.body,text="Volver a rendimiento",command=self.open_performance).pack(anchor="w")
-        ttk.Button(health_page.body,text="Volver a rendimiento",command=self.open_performance).pack(anchor="w")
-        book = ttk.Notebook(body, style="Performance.TNotebook")
-        book.pack(fill="both", expand=True, pady=(2,8))
-        for key, title in (("live","En vivo"),("tools","Optimizar"),("hardware","Hardware"),("manual","Lectura manual")):
-            panel = tk.Frame(book, bg=BG, padx=4, pady=10)
-            book.add(panel,text=title)
-            setattr(self.performance,key,panel)
-        self.performance.book = book
-        from .extra_ui import ExtraTools
-        extra=tk.Frame(book,bg=BG,padx=6,pady=8)
-        book.add(extra,text="Herramientas")
-        self.extra=ExtraTools(extra)
-        body = self.performance.manual
-        buttons = tk.Frame(body, bg=BG)
-        buttons.pack(fill="x", pady=(10, 8))
-        self.read_button = ttk.Button(buttons, text="Actualizar", command=self.request)
-        self.read_button.pack(side="left")
+
+        self.premium = Premium(root, tabs, self.performance, processes_page)
+        self.premium.enabled.update(str(pages[i].frame) for i in (6,7,8,9))
+        self.premium.game_page = game
+        self.premium.session_page = session
+        self.premium.hardware_page = hardware
+        self.process_link = ttk.Button(body,text="Ver procesos",command=lambda:tabs.select(1))
+        self.process_link.pack(anchor="w")
         self.auto = tk.BooleanVar(value=False)
-        ttk.Checkbutton(buttons, text="Actualizar cada 3 s", variable=self.auto, command=self.auto_changed).pack(side="left", padx=12)
-        self.status = tk.StringVar(value="Sin lecturas todavía.")
-        label(body, variable=self.status, color=MUTED, size=9)
-        self.observations = tk.StringVar(value="Esperando la primera lectura.")
-        self.grid = tk.Frame(body, bg=BG)
-        self.grid.pack(fill="x")
-        self.cards = []
-        self.values = {}
-        self.hints = {}
-        for key, title, hint in [
-            ("ram", "RAM ocupada", "Esperando una lectura real"),
-            ("disk", "Espacio libre en disco", "Esperando una lectura real"),
-        ]:
-            outer, inner = card(self.grid, title, "")
-            self.cards.append(outer)
-            self.values[key] = tk.StringVar(value="—")
-            self.hints[key] = tk.StringVar(value=hint)
-            label(inner, variable=self.values[key], size=25, bold=True, family="JetBrains Mono")
-            bar = ttk.Progressbar(inner, maximum=100, length=96,
-                                  style="Disk.Horizontal.TProgressbar" if key=="disk" else "Horizontal.TProgressbar")
-            bar.pack(fill="x", pady=(2,9))
-            if key=="ram":
-                self.meter = bar
-            else:
-                self.disk_meter = bar
-            label(inner, variable=self.hints[key], color=MUTED, size=9)
-            if key == "ram":
-                label(inner, variable=self.observations, color=TEXT)
-            elif key == "disk":
-                ttk.Button(inner, text="Revisar almacenamiento", command=open_cleanup).pack(anchor="w", side="bottom")
-        self.grid.bind("<Configure>", self.reflow)
-        outer, inner = card(startup_page.body, "Tu sesión", "Programas que se abren al entrar en Windows")
-        outer.pack(fill="x", pady=8)
-        label(inner, "Selecciona una entrada para revisar su origen y el efecto del cambio.", color=MUTED)
-        startup_advice = action_help.Advice(inner,"Programas de inicio")
-        actions = tk.Frame(inner, bg=CARD)
-        actions.pack(fill="x", pady=(0, 8))
-        ttk.Button(actions, text="Actualizar lista", command=self.read_startup).pack(side="left")
-        self.disable_button = ttk.Button(actions, text="Desactivar inicio", command=self.disable_startup)
-        self.disable_button.pack(side="left", padx=8)
-        self.restore_button = ttk.Button(actions, text="Reactivar inicio", command=self.restore_startup)
-        self.restore_button.pack(side="left")
-        self.disable_button.state(["disabled"])
-        self.restore_button.state(["disabled"])
-        search = tk.Frame(inner, bg=CARD)
-        search.pack(fill="x", pady=(4,8))
-        tk.Label(search,text="Buscar programa",bg=CARD,fg=MUTED).pack(side="left",padx=(0,10))
-        self.startup_search = tk.StringVar()
-        ttk.Entry(search,textvariable=self.startup_search).pack(side="left", fill="x", expand=True)
-        self.show_protected = tk.BooleanVar()
-        ttk.Checkbutton(inner,text="Incluir entradas de solo lectura", variable=self.show_protected,
-                        command=self.filter_startup).pack(anchor="w")
-        listing = tk.Frame(inner, bg=BORDER)
-        listing.pack(fill="x", pady=(0,8))
-        self.startup_box = ttk.Treeview(listing, columns=("app","state","running"), show="headings",
-                                        height=6, selectmode="browse")
-        self.startup_box.heading("app",text="Programa")
-        self.startup_box.heading("running",text="Ahora")
-        self.startup_box.column("running",width=120,minwidth=70)
-        self.startup_box.heading("state",text="Al iniciar sesión")
-        self.startup_box.column("app",width=190,minwidth=95)
-        self.startup_box.column("state",width=155,minwidth=95)
-        scroll = ttk.Scrollbar(listing, command=self.startup_box.yview)
-        scroll.pack(side="right", fill="y")
-        self.startup_box.configure(yscrollcommand=scroll.set)
-        self.startup_box.pack(fill="x", expand=True)
-        actions.pack_forget()
-        actions.pack(fill="x", pady=(0,8))
-        timing = ttk.Frame(inner)
-        timing.pack(anchor="w")
-        self.delay_minutes = tk.StringVar(value="15")
-        ttk.Combobox(timing, values=("0","5","15","30","60"), textvariable=self.delay_minutes,
-                     width=4, state="readonly").pack(side="left")
-        self.delay_button = ttk.Button(timing, text="Aplazar tarea (min)", command=self.delay_task, state="disabled")
-        self.delay_button.pack(side="left")
-        for widget,key in ((self.disable_button,"Inicio manual"),(self.restore_button,"Reactivar inicio"),(self.delay_button,"Programar inicio")):
-            startup_advice.bind(widget,key)
-        self.startup_box.bind("<<TreeviewSelect>>", self.startup_selected)
-        self.startup_entries = []
-        self.startup_list = tk.StringVar(value="Esperando la lectura del registro.")
-        self.startup_search.trace_add("write",lambda *_: self.filter_startup())
-        label(inner, variable=self.startup_list, color=MUTED)
-        self.startup_job = None
-        self.startup_token = None
-        self.startup_errors = []
-        self.startup_loaded = False
+        self.last_snapshot = None
+        def build_manual():
+            body = hardware.body
+            buttons = tk.Frame(body, bg=BG)
+            buttons.pack(fill="x", pady=(10, 8))
+            self.read_button = ttk.Button(buttons, text="Actualizar", command=self.request)
+            self.read_button.pack(side="left")
+            ttk.Checkbutton(buttons, text="Actualizar cada 3 s", variable=self.auto, command=self.auto_changed).pack(side="left", padx=12)
+            self.status = tk.StringVar(value="Sin lecturas todavía.")
+            label(body, variable=self.status, color=MUTED, size=FONT_SIZES["caption"])
+            self.observations = tk.StringVar(value="Esperando la primera lectura.")
+            self.grid = tk.Frame(body, bg=BG)
+            self.grid.pack(fill="x")
+            self.cards = []
+            self.values = {}
+            self.hints = {}
+            for key, title, hint in [
+                ("ram", "RAM ocupada", "Esperando una lectura real"),
+                ("disk", "Espacio libre en disco", "Esperando una lectura real"),
+            ]:
+                outer, inner = card(self.grid, title, "")
+                self.cards.append(outer)
+                self.values[key] = tk.StringVar(value="—")
+                self.hints[key] = tk.StringVar(value=hint)
+                label(inner, variable=self.values[key], size=FONT_SIZES["metric"], bold=True, mono=True)
+                bar = ttk.Progressbar(inner, maximum=100, length=96,
+                                      style="Disk.Horizontal.TProgressbar" if key=="disk" else "Horizontal.TProgressbar")
+                bar.pack(fill="x", pady=(SPACE["xs"], SPACE["sm"]))
+                if key=="ram":
+                    self.meter = bar
+                else:
+                    self.disk_meter = bar
+                label(inner, variable=self.hints[key], color=MUTED, size=FONT_SIZES["caption"])
+                if key == "ram":
+                    label(inner, variable=self.observations, color=TEXT)
+                elif key == "disk":
+                    ttk.Button(inner, text="Revisar almacenamiento", command=open_cleanup).pack(anchor="w", side="bottom")
+            self.grid.bind("<Configure>", self.reflow)
+            self.reflow()
+            if self.last_snapshot:
+                self.show(self.last_snapshot)
+        def build_startup():
+            outer, inner = card(startup_page.body, "Tu sesión", "Programas que se abren al entrar en Windows")
+            outer.pack(fill="x", pady=8)
+            label(inner, "Selecciona una entrada para revisar su origen y el efecto del cambio.", color=MUTED)
+            startup_advice = action_help.Advice(inner,"Programas de inicio")
+            actions = tk.Frame(inner, bg=CARD)
+            actions.pack(fill="x", pady=(0, 8))
+            ttk.Button(actions, text="Actualizar lista", command=self.read_startup).pack(side="left")
+            self.disable_button = ttk.Button(actions, text="Desactivar inicio", command=self.disable_startup)
+            self.disable_button.pack(side="left", padx=8)
+            self.restore_button = ttk.Button(actions, text="Reactivar inicio", command=self.restore_startup)
+            self.restore_button.pack(side="left")
+            self.disable_button.state(["disabled"])
+            self.restore_button.state(["disabled"])
+            search = tk.Frame(inner, bg=CARD)
+            search.pack(fill="x", pady=(4,8))
+            tk.Label(search,text="Buscar programa",bg=CARD,fg=MUTED).pack(side="left",padx=(0,10))
+            self.startup_search = tk.StringVar()
+            ttk.Entry(search,textvariable=self.startup_search).pack(side="left", fill="x", expand=True)
+            import customtkinter as ctk
+            self.show_protected = tk.BooleanVar()
+            ctk.CTkCheckBox(
+                inner,
+                text="Incluir entradas de solo lectura",
+                variable=self.show_protected,
+                command=self.filter_startup,
+                fg_color=ACCENT,
+                hover_color=TOKENS["accent_hover"],
+                checkmark_color=TOKENS["accent_fg"],
+                border_color=TOKENS["border_strong"],
+                text_color=TEXT,
+                bg_color=CARD,
+                font=font_spec("body", root=root),
+            ).pack(anchor="w", pady=(0, SPACE["sm"]))
+            listing = tk.Frame(inner, bg=BORDER)
+            listing.pack(fill="x", pady=(0, SPACE["sm"]))
+            self.startup_box = ttk.Treeview(listing, columns=("app","state","running"), show="headings",
+                                            height=6, selectmode="browse")
+            self.startup_box.heading("app",text="Programa")
+            self.startup_box.heading("running",text="Ahora")
+            self.startup_box.column("running",width=120,minwidth=70)
+            self.startup_box.heading("state",text="Al iniciar sesión")
+            self.startup_box.column("app",width=190,minwidth=95)
+            self.startup_box.column("state",width=155,minwidth=95)
+            scroll = ctk.CTkScrollbar(listing, orientation="vertical", command=self.startup_box.yview,
+                                      fg_color=TOKENS["input_bg"], button_color=BORDER, button_hover_color=TOKENS["border_strong"], width=12)
+            scroll.pack(side="right", fill="y")
+            self.startup_box.configure(yscrollcommand=scroll.set)
+            self.startup_box.pack(fill="x", expand=True)
+            timing = tk.Frame(inner, bg=CARD)
+            timing.pack(anchor="w")
+            self.delay_minutes = tk.StringVar(value="15")
+            fluent_select(timing, ("0","5","15","30","60"), variable=self.delay_minutes, width=84).pack(side="left", padx=(0, SPACE["xs"]))
+            self.delay_button = ttk.Button(timing, text="Aplazar tarea (min)", command=self.delay_task, state="disabled")
+            self.delay_button.pack(side="left")
+            for widget,key in ((self.disable_button,"Inicio manual"),(self.restore_button,"Reactivar inicio"),(self.delay_button,"Programar inicio")):
+                startup_advice.bind(widget,key)
+            self.startup_box.bind("<<TreeviewSelect>>", self.startup_selected)
+            self.startup_entries = []
+            self.startup_progress = ttk.Progressbar(inner, mode="indeterminate")
+            self.startup_list = tk.StringVar(value="Esperando la lectura del registro.")
+            self.startup_search.trace_add("write",lambda *_: self.filter_startup())
+            label(inner, variable=self.startup_list, color=MUTED)
+            self.startup_job = None
+            self.startup_token = None
+            self.startup_errors = []
+            self.startup_loaded = False
 
         def load_session(_event):
-            if tabs.select() == str(self.performance.frame):
-                self.premium.enable(self.performance)
-            if tabs.select() == str(health_page.frame) and self.health is None:
-                self.health = HealthView(health_page.body, open_tool)
-                self.health.start()
-            elif tabs.select() == str(report_page.frame) and self.report is None:
-                self.report = ReportView(report_page.body)
-                self.report.refresh()
-            if tabs.select() == str(startup_page.frame) and not self.startup_loaded:
-                self.read_startup()
-
+            idx = tabs.index("current")
+            if idx != 0 or hasattr(self,"read_button"):
+                self.cancel_refresh()
+            if idx != 4 and self.health and self.health.worker.busy:
+                self.health.cancel.set()
+            if idx != 10 and self.extra and not self.extra.applying:
+                self.extra.cancel.set()
+            if idx not in self.built:
+                if idx == 2:
+                    build_startup()
+                    self.startup_work(self.pending_startup)
+                    self.pending_startup = None
+                elif idx == 3:
+                    maintenance()
+                elif idx == 4:
+                    self.health = HealthView(health_page.body, open_tool)
+                elif idx == 5:
+                    self.report = ReportView(report_page.body)
+                    self.report.refresh()
+                elif idx == 9:
+                    build_manual()
+                    ttk.Button(hardware.body,text="Análisis del equipo",command=lambda:tabs.select(4)).pack(anchor="w")
+                elif idx == 10:
+                    from .extra_ui import ExtraTools
+                    self.extra = ExtraTools(tools.body)
+                self.built.add(idx)
+            if idx == 9 and self.auto.get():
+                self.auto_changed()
         tabs.bind("<<NotebookTabChanged>>", load_session, add="+")
-        self.reflow()
         for event in ("<Map>", "<Unmap>"):
             root.bind(event, self.visibility_changed, add="+")
         if initial_read:
@@ -194,57 +239,74 @@ class Application:
         if action_help.confirm(self.root,"Inicio manual",
                 f"¿Desactivar la entrada de inicio {entry.name}? La sesión actual sigue abierta. Puedes restaurarla desde Inicio."):
             self.workspace.tabs.select(SECTIONS.index("Inicio"))
-            self.startup_work(entry)
+            if 2 in self.built:
+                self.startup_work(entry)
+            else:
+                self.pending_startup = entry
 
     def open_performance(self):
         self.workspace.tabs.select(self.performance.frame)
 
     def _styles(self):
-        self.root.option_add("*Font", ("Segoe UI", 10))
+        base_font = font_spec("body", root=self.root)
+        bold_font = font_spec("body", bold=True, root=self.root)
+        self.root.option_add("*Font", base_font)
         style = ttk.Style(self.root)
         style.theme_use("clam")
         style.configure(".", background=CARD, foreground=TEXT, bordercolor=BORDER, lightcolor=CARD, darkcolor=CARD,
-                        focuscolor=ACCENT, troughcolor=BG, font=("Segoe UI",10))
+                        focuscolor=TOKENS["focus_ring"], troughcolor=BG, font=base_font)
         style.configure("TFrame", background=CARD)
-        style.configure("TCombobox",borderwidth=1, padding=5)
+        style.configure("TCombobox", borderwidth=1, padding=SPACE["xs"])
         self.root.option_add("*TCombobox*Listbox.background", CARD)
         self.root.option_add("*TCombobox*Listbox.foreground", TEXT)
+        style.layout("Performance.TNotebook.Tab", [("null", {"sticky": ""})])
         style.configure("Performance.TNotebook", background=BG, borderwidth=0, tabmargins=0)
-        style.configure("Performance.TNotebook.Tab", padding=(12,8), font=("Segoe UI",10,"bold"))
-        style.map("Performance.TNotebook.Tab", background=[("selected",CARD),("!selected",BG)],
-                  foreground=[("selected",ACCENT),("!selected",MUTED)])
         style.layout("Workspace.TNotebook.Tab", [("null", {"sticky": ""})])
         style.configure("Workspace.TNotebook", background=BG, borderwidth=0, tabmargins=0)
-        style.configure("Treeview", background=SIDE, fieldbackground=SIDE, foreground=TEXT, rowheight=max(27, int(self.root.winfo_fpixels("18p"))))
-        style.map("Treeview", background=[("selected", "#2e4975")])
-        style.configure("Treeview.Heading", background="#26354b", foreground=TEXT, padding=(5,6), font=("Segoe UI",9,"bold"))
-        style.configure("TEntry",fieldbackground=SIDE,foreground=TEXT,insertcolor=TEXT,padding=6)
+        style.configure("Treeview", background=TOKENS["input_bg"], fieldbackground=TOKENS["input_bg"], foreground=TEXT,
+                        rowheight=max(28, int(self.root.winfo_fpixels("19p"))))
+        style.map("Treeview", background=[("selected", TOKENS["selection_bg"])],
+                  foreground=[("selected", TOKENS["selection_fg"])])
+        style.configure("Treeview.Heading", background=TOKENS["card_alt"], foreground=TEXT,
+                        padding=(SPACE["xs"], SPACE["sm"]), font=bold_font)
+        style.configure("TEntry", fieldbackground=TOKENS["input_bg"], foreground=TEXT,
+                        insertcolor=TEXT, padding=SPACE["sm"], bordercolor=BORDER)
+        style.map("TEntry", bordercolor=[("focus", TOKENS["focus_ring"]), ("!focus", BORDER)])
         style.configure("TNotebook", background=BG, borderwidth=0)
-        style.configure("TNotebook.Tab", background=CARD, foreground=MUTED, padding=(9, 6))
-        style.map("TNotebook.Tab", foreground=[("selected", TEXT)], background=[("selected", BORDER)])
-        style.configure("TCombobox", fieldbackground=CARD, foreground=TEXT, background=BORDER, arrowcolor=TEXT)
-        style.map("TCombobox", fieldbackground=[("readonly", CARD)], foreground=[("readonly", TEXT)])
-        style.configure("TMenubutton", background=CARD, foreground=TEXT, padding=8)
-        style.configure("TButton", padding=(14, 10), background="#2b393d", foreground=TEXT,
-                        borderwidth=0, font=("Segoe UI", 10))
-        style.map("TButton", background=[("disabled", "#242d3d"), ("active", "#394c69")],
-                  foreground=[("disabled", "#77869a")])
-        style.configure("Accent.TButton", background=ACCENT, foreground=SIDE)
-        style.map("Accent.TButton", background=[("disabled", "#293853"), ("active", "#aec7ff")],
-                  foreground=[("disabled", "#94a4be"), ("!disabled", SIDE)])
-        style.configure("TCheckbutton", background=BG, foreground=TEXT, font=("Segoe UI", 10), padding=6)
+        style.configure("TNotebook.Tab", background=CARD, foreground=MUTED, padding=(SPACE["sm"], SPACE["xs"]))
+        style.map("TNotebook.Tab", foreground=[("selected", TEXT)], background=[("selected", TOKENS["card_alt"])])
+        style.configure("TCombobox", fieldbackground=TOKENS["input_bg"], foreground=TEXT,
+                        background=TOKENS["btn_sec_bg"], arrowcolor=TEXT, bordercolor=BORDER)
+        style.map("TCombobox", fieldbackground=[("readonly", TOKENS["input_bg"])],
+                  foreground=[("readonly", TEXT)],
+                  bordercolor=[("focus", TOKENS["focus_ring"]), ("!focus", BORDER)])
+        style.configure("TMenubutton", background=TOKENS["btn_sec_bg"], foreground=TOKENS["btn_sec_fg"], padding=SPACE["sm"])
+        style.configure("TButton", padding=(SPACE["md"], SPACE["sm"]), background=TOKENS["btn_sec_bg"],
+                        foreground=TOKENS["btn_sec_fg"], borderwidth=1, bordercolor=BORDER,
+                        focusthickness=2, focuscolor=TOKENS["focus_ring"], font=base_font)
+        style.map("TButton",
+                  background=[("disabled", TOKENS["btn_sec_disabled_bg"]), ("pressed", TOKENS["btn_sec_pressed"]), ("active", TOKENS["btn_sec_hover"])],
+                  foreground=[("disabled", TOKENS["btn_sec_disabled_fg"])],
+                  bordercolor=[("focus", TOKENS["focus_ring"]), ("!focus", BORDER)])
+        style.configure("Accent.TButton", background=ACCENT, foreground=TOKENS["accent_fg"],
+                        bordercolor=ACCENT, focusthickness=2, focuscolor=TOKENS["focus_ring"], font=bold_font)
+        style.map("Accent.TButton",
+                  background=[("disabled", TOKENS["btn_sec_disabled_bg"]), ("pressed", TOKENS["accent_pressed"]), ("active", TOKENS["accent_hover"])],
+                  foreground=[("disabled", TOKENS["btn_sec_disabled_fg"]), ("!disabled", TOKENS["accent_fg"])],
+                  bordercolor=[("focus", TEXT), ("!focus", ACCENT)])
+        style.configure("Danger.TButton", background=TOKENS["danger"], foreground=TOKENS["danger_fg"],
+                        bordercolor=TOKENS["danger"], focusthickness=2, focuscolor=TOKENS["focus_ring"], font=bold_font)
+        style.map("Danger.TButton",
+                  background=[("disabled", TOKENS["btn_sec_disabled_bg"]), ("pressed", TOKENS["danger_pressed"]), ("active", TOKENS["danger_hover"])],
+                  foreground=[("disabled", TOKENS["btn_sec_disabled_fg"]), ("!disabled", TOKENS["danger_fg"])],
+                  bordercolor=[("focus", TEXT), ("!focus", TOKENS["danger"])])
+        style.configure("TCheckbutton", background=BG, foreground=TEXT, font=base_font, padding=SPACE["xs"])
         style.map("TCheckbutton", background=[("active", BG)],
                   indicatorbackground=[("selected", ACCENT), ("!selected", BORDER)])
-        style.configure("Horizontal.TProgressbar", background=ACCENT, troughcolor=BORDER,
+        style.configure("Horizontal.TProgressbar", background=ACCENT, troughcolor=TOKENS["card_alt"],
                         borderwidth=0, lightcolor=ACCENT, darkcolor=ACCENT)
-        style.configure("Disk.Horizontal.TProgressbar",background=BLUE,lightcolor=BLUE,darkcolor=BLUE)
-        style.configure("Vertical.TScrollbar", background=BORDER, troughcolor=BG, arrowcolor=MUTED)
-        from .appearance import LIGHT
-        if LIGHT:
-            style.configure("TButton",background="#d7e3e6",foreground=TEXT)
-            style.map("TButton",background=[("disabled",BG),("active","#c0d6db")],foreground=[("disabled",MUTED)])
-            style.configure("Treeview.Heading",background=BORDER,foreground=TEXT)
-            style.map("Treeview",background=[("selected","#c0dadc")],foreground=[("selected",TEXT)])
+        style.configure("Disk.Horizontal.TProgressbar", background=BLUE, lightcolor=BLUE, darkcolor=BLUE)
+        style.configure("Vertical.TScrollbar", background=TOKENS["btn_sec_bg"], troughcolor=BG, arrowcolor=MUTED)
 
 
     def reflow(self, event=None):
@@ -264,7 +326,7 @@ class Application:
                         pady=6)
 
     def visibility_changed(self, event):
-        if event.widget is self.root and self.auto.get() and not self.closed:
+        if event.widget is self.root and not self.closed and self.auto.get() and self.workspace.tabs.index("current") == 9:
             self.cancel_refresh()
             if self.root.winfo_viewable() and not self.worker.busy:
                 self.refresh_token = self.root.after(100, self.request)
@@ -289,8 +351,9 @@ class Application:
         if not self.worker.request():
             return
         self.started = time.monotonic()
-        self.read_button.state(["disabled"])
-        self.status.set("Consultando Windows… la ventana sigue disponible.")
+        if hasattr(self,"read_button"):
+            self.read_button.state(["disabled"])
+            self.status.set("Consultando Windows… la ventana sigue disponible.")
         self.poll_token = self.root.after(80, self.poll)
 
     def poll(self):
@@ -301,10 +364,14 @@ class Application:
         if result is None:
             if time.monotonic() - self.started > 5:
                 self.auto.set(False)
-                self.status.set("La lectura tarda más de lo esperado. Automático detenido; puedes cerrar la ventana.")
+                if hasattr(self,"status"): self.status.set("La lectura tarda más de lo esperado. Automático detenido; puedes cerrar la ventana.")
             self.poll_token = self.root.after(150, self.poll)
             return
         snapshot, error = result
+        if not hasattr(self,"read_button"):
+            if snapshot:
+                self.show(snapshot)
+            return
         self.read_button.state(["!disabled"])
         if error is not None:
             self.unavailable()
@@ -313,7 +380,7 @@ class Application:
             self.observations.set(error)
         else:
             self.show(snapshot)
-        if self.auto.get() and self.root.winfo_viewable():
+        if self.workspace.tabs.index("current") == 9 and self.auto.get() and self.root.winfo_viewable():
             self.refresh_token = self.root.after(3000, self.request)
 
     def unavailable(self):
@@ -325,13 +392,16 @@ class Application:
         self.disk_meter["value"] = 0
 
     def show(self, snapshot):
-        from .appearance import level
+        from .appearance import level_badge
         memory = snapshot.memory
         for key,pct in (("RAM",100-memory.used_percent if memory else None),
                         ("Disco",100*snapshot.disk[1].free/snapshot.disk[1].total if snapshot.disk and snapshot.disk[1].total else None)):
-            name,color = level(pct)
-            self.home.lamps[key].configure(text=f"● {key}: {name}",fg=color)
+            icon,name,color = level_badge(pct)
+            self.home.set_lamp(key, f"{icon} {key}: {name}", color, pct)
 
+        self.last_snapshot = snapshot
+        if not hasattr(self,"meter"):
+            return
         messages = []
         missing = []
         if memory is None:
@@ -387,6 +457,8 @@ class Application:
             return list_sources()
         self.startup_job = SingleFlight(work, finish_on_exit=entry is not None)
         self.startup_job.request()
+        self.startup_progress.pack(fill="x", pady=(SPACE["xs"], SPACE["xs"]))
+        self.startup_progress.start(90)
         self.startup_list.set("Verificando el cambio…" if entry else "Consultando registro, carpetas y tareas…")
         self.startup_selected()
         def poll():
@@ -395,6 +467,8 @@ class Application:
                 self.startup_token = self.root.after(150, poll)
                 return
             self.startup_token = None
+            self.startup_progress.stop()
+            self.startup_progress.pack_forget()
             self.startup_job.close()
             self.startup_job = None
             data, error = result
@@ -422,7 +496,7 @@ class Application:
                     self.home.plan.clear()
                     self.home.describe_scope()
                     self.home.reset_details()
-                    self.home.title.configure(text="Inicio actualizado",fg="#92d5ae")
+                    self.home.title.configure(text="Inicio actualizado",fg=TOKENS["status_ok"])
                     self.home.note.configure(text=f"{entry.name} · cambio verificado. Revisa el equipo para actualizar las lecturas.")
                     self.home.summary[1].configure(text="Cambio verificado")
                     self.home.summary[0].configure(text="Pendiente de revisión")
@@ -484,7 +558,7 @@ class Application:
             self.startup_work(entry)
 
     def close(self):
-        if self.extra.applying or getattr(self.premium, "action", None):
+        if (self.extra and self.extra.applying) or getattr(self.premium, "action", None):
             messagebox.showinfo("Operación en curso", "Espera a que termine la operación antes de salir.", parent=self.root)
             return
         if self.home.applying:
@@ -496,7 +570,8 @@ class Application:
             self.startup_job.close()
         if self.startup_token is not None:
             self.root.after_cancel(self.startup_token)
-        self.extra.cancel.set()
+        if self.extra:
+            self.extra.cancel.set()
         self.home.close()
         self.closed = True
         self.premium.close()
@@ -507,8 +582,56 @@ class Application:
         self.worker.close()
         self.root.destroy()
 
+    def reload_appearance(self):
+        """Apply updated theme/accent live on the same root window without restarting."""
+        if (self.extra and self.extra.applying) or getattr(self.premium, "action", None) or self.home.applying:
+            messagebox.showinfo("Apariencia", "Espera a que termine la operación en curso para aplicar el cambio.", parent=self.root)
+            return
+        if not self.can_close():
+            return
+        try:
+            active_tab = self.workspace.tabs.index("current")
+
+        except tk.TclError:
+            active_tab, perf_tab = 0, 0
+        if self.startup_job:
+            self.startup_job.close()
+        if self.startup_token is not None:
+            self.root.after_cancel(self.startup_token)
+        if self.extra:
+            self.extra.cancel.set()
+        self.home.close()
+        self.premium.close()
+        self.cancel_refresh()
+        if self.poll_token is not None:
+            self.root.after_cancel(self.poll_token)
+            self.poll_token = None
+        self.worker.close()
+
+        self.closed = True
+        import importlib
+        import customtkinter as ctk
+        from . import appearance, design, widgets, navigation, action_help, home_review, maintenance, health_view, extra_ui, report, premium_ui, ui as ui_mod
+        importlib.reload(appearance)
+        design.clear_font_cache()
+        ctk.set_appearance_mode("light" if appearance.LIGHT else "dark")
+        for mod in (widgets, navigation, action_help, home_review, maintenance, health_view, extra_ui, report, premium_ui, ui_mod):
+            importlib.reload(mod)
+
+        for child in list(self.root.winfo_children()):
+            child.destroy()
+
+        new_app = ui_mod.Application(self.root, sampler=self.sampler, initial_read=self.initial_read)
+        if active_tab:
+            new_app.workspace.tabs.select(active_tab)
+        return new_app
+
 
 def create_root():
+    try:
+        ctypes.windll.shcore.SetProcessDpiAwareness(1)
+    except (AttributeError, OSError):
+        pass
     import customtkinter as ctk
     from .appearance import LIGHT
     ctk.set_appearance_mode('light' if LIGHT else 'dark')

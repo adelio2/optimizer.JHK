@@ -9,7 +9,9 @@ from tkinter.scrolledtext import ScrolledText
 
 from .intelligence import Analyzer
 from .sampling import SingleFlight
-from .widgets import card, label, ACCENT, BG, CARD, MUTED, SIDE, TEXT
+from .appearance import TOKENS
+from .design import FONT_SIZES, SPACE, font_spec
+from .widgets import card, label, set_textbox_content, themed_textbox, ACCENT, BG, CARD, MUTED, SIDE, TEXT
 
 
 class SessionLog(logging.Handler):
@@ -54,7 +56,7 @@ class HealthView:
         summary.pack(fill="x", pady=(0,8))
         from .action_help import Advice
         Advice(inner,"Salud del equipo")
-        self.score = label(inner, "Pendiente de análisis", color=TEXT, size=18, bold=True)
+        self.score = label(inner, "Pendiente de análisis", color=TEXT, size=FONT_SIZES["title"], bold=True)
         self.status = tk.StringVar(value="Fuentes locales de Windows")
         label(inner, variable=self.status, color=MUTED)
         self.progress = ttk.Progressbar(inner, mode="indeterminate", maximum=100)
@@ -90,8 +92,10 @@ class HealthView:
     def table_widget(parent, columns, widths):
         frame = tk.Frame(parent, bg=CARD)
         frame.pack(fill="x")
+        import customtkinter as ctk
         tree = ttk.Treeview(frame, columns=columns, show="headings", height=6, selectmode="browse")
-        bar = ttk.Scrollbar(frame, orient="vertical", command=tree.yview)
+        bar = ctk.CTkScrollbar(frame, orientation="vertical", command=tree.yview,
+                               fg_color=TOKENS["input_bg"], button_color=TOKENS["border"], button_hover_color=TOKENS["border_strong"], width=12)
         tree.configure(yscrollcommand=bar.set)
         bar.pack(side="right", fill="y")
         tree.pack(fill="x")
@@ -102,17 +106,13 @@ class HealthView:
 
     @staticmethod
     def text_widget(parent):
-        view = ScrolledText(parent, width=25, height=7, bg=SIDE, fg=TEXT, relief="flat",
-                            font=("Segoe UI", 10), wrap="word", padx=12, pady=10, state="disabled")
-        view.pack(fill="both", expand=True)
+        wrap, view = themed_textbox(parent, height=7, empty_text="Sin datos todavía.")
+        wrap.pack(fill="both", expand=True, pady=(SPACE["xs"], 0))
         return view
 
     @staticmethod
     def write(view, text):
-        view.configure(state="normal")
-        view.delete("1.0", "end")
-        view.insert("1.0", text)
-        view.configure(state="disabled")
+        set_textbox_content(view, text)
 
     def start(self):
         if self.worker.busy:

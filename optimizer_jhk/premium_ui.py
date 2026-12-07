@@ -8,9 +8,10 @@ from tkinter import filedialog, messagebox, ttk
 
 from .sampling import SingleFlight
 from . import action_help
-from .widgets import ACCENT, BG, BLUE, BORDER, CARD, MUTED, SIDE, TEXT, ScrollPage, card, label
+from .appearance import TOKENS
+from .design import FONT_SIZES, SPACE, font_spec
+from .widgets import ACCENT, BG, BLUE, BORDER, CARD, MUTED, SIDE, TEXT, ScrollPage, card, fluent_select, label, tile
 
-GOLD = "#FFB800"
 GIB = 2**30
 
 
@@ -46,7 +47,8 @@ class Premium:
         self.background = tk.BooleanVar(value=False)
         self.path_job = None
         self.path_key = self.requested_key = None
-        self.path_value = ""
+        self.path_value = ("","")
+        self.details_at = 0
         for event in ("<Map>", "<Unmap>"):
             root.bind(event, self.visibility_changed, add="+")
         self.ready=False
@@ -109,12 +111,26 @@ class Premium:
             self.sensors=tk.BooleanVar()
             self.hw={}
             self.last_hw=0
+            self.group = {}
+            self.game_state = getattr(self.root,"_game_state",None)
+            if self.game_state is None:
+                self.game_state = self.root._game_state = {"priorities": {}, "power": False}
+            self.game_priorities = self.game_state["priorities"]
+            self.notice = tk.StringVar()
             self.ready=True
         if active==str(self.dashboard.frame) and not hasattr(self,"plot_frame"):
             self.build_dashboard()
             self.build_plots()
-        if active==str(self.processes.frame) and not hasattr(self,"table"):
+        if active == str(self.processes.frame) and not hasattr(self,"table"):
             self.build_processes()
+        if active == str(self.session_page.frame) and not hasattr(self,"session_result"):
+            self.build_session(self.session_page.body)
+        if active == str(self.hardware_page.frame) and not hasattr(self,"gauge"):
+            self.build_hardware()
+        if active == str(self.game_page.frame) and not hasattr(self,"game_preview"):
+            self.build_game()
+        if hasattr(self,"game_preview_refresh"):
+            self.game_preview_refresh()
         self.wake()
 
     def wake(self):
@@ -124,18 +140,31 @@ class Premium:
         self.tick()
 
     def build_dashboard(self):
-        body=self.dashboard.live
-        main,inner=card(self.dashboard.hardware,"Equipo","Hardware y sensores")
+        body=self.dashboard.body
+        ttk.Checkbutton(body,text="Registrar rendimiento al minimizar",variable=self.background,command=self.wake).pack(anchor="w")
+        label(body,"Actividad del sistema",size=FONT_SIZES["title"],bold=True)
+        limits=tk.Frame(body,bg=BG)
+        limits.pack(fill="x")
+        limits.default_topic="Historial"
+        limits.advice=action_help.Advice(body,"Historial")
+        for seconds,title in ((60,"1 min"),(300,"5 min"),(900,"15 min")):
+            self.button(limits,title,lambda s=seconds:setattr(self,"window",s),seconds==900)
+        self.button(limits,"CSV",self.export,True)
+        self.plot_frame=tk.Frame(body,bg=BG)
+        self.plot_frame.pack(fill="x", pady=(10,0))
+
+    def build_hardware(self):
+        main,inner=card(self.hardware_page.body,"Equipo","Hardware y sensores")
         self.performance_panel = main
         main.pack(fill="x",pady=5)
         row=tk.Frame(inner,bg=CARD)
         row.pack(fill="x")
-        self.gauge=tk.Canvas(row,width=124,height=124,bg=CARD,highlightthickness=0)
+        self.gauge=tk.Canvas(row,width=124,height=124,bg=CARD,highlightthickness=0,takefocus=0)
         self.gauge.pack(side="left")
         self.gauge.create_oval(10,10,114,114,outline=BORDER,width=7)
         self.ring=self.gauge.create_arc(10,10,114,114,start=90,extent=0,style="arc",outline=ACCENT,width=7)
-        self.percent=self.gauge.create_text(62,55,fill=TEXT,font=("JetBrains Mono",19,"bold"))
-        self.gauge.create_text(62,78,text="RAM",fill=MUTED,font=("Inter",10))
+        self.percent=self.gauge.create_text(62,55,fill=TEXT,font=font_spec("title", bold=True, mono=True, root=self.root))
+        self.gauge.create_text(62,78,text="RAM",fill=MUTED,font=font_spec("caption", root=self.root))
         self.metrics=tk.StringVar(value="Leyendo Windows…")
         label(row,variable=self.metrics)
         self.device=tk.StringVar()
@@ -144,15 +173,6 @@ class Premium:
         hint(self.sensor_label,lambda _:"Sensores de Windows y OpenHardwareMonitor; temperatura de disco cuando esté disponible.")
         ttk.Checkbutton(inner,text="Temperaturas y sensores",variable=self.sensors,command=self.sensor_changed).pack(anchor="w")
         self.sensor_label.pack(fill="x")
-        ttk.Checkbutton(inner,text="Registrar rendimiento al minimizar",variable=self.background,command=self.wake).pack(anchor="w")
-        label(body,"Actividad del sistema",size=19,bold=True)
-        limits=tk.Frame(body,bg=BG)
-        limits.pack(fill="x")
-        limits.default_topic="Historial"
-        limits.advice=action_help.Advice(body,"Historial")
-        for seconds,title in ((60,"1 min"),(300,"5 min"),(900,"15 min")):
-            self.button(limits,title,lambda s=seconds:setattr(self,"window",s),seconds==900)
-        self.button(limits,"CSV",self.export,True)
         self.sensor_rows=tk.Frame(inner,bg=CARD)
         self.sensor_rows.pack(fill="x")
         self.disk_detail=tk.StringVar()
@@ -161,30 +181,126 @@ class Premium:
         inner.default_topic="Discos y fiabilidad"
         inner.advice=action_help.Advice(inner,"Rendimiento y sensores")
         self.button(inner,"Salud del disco",self.show_disks)
-        self.plot_frame=tk.Frame(body,bg=BG)
-        self.plot_frame.pack(fill="x", pady=(10,0))
-        self.build_session(self.dashboard.tools)
-        self.dashboard.book.bind("<<NotebookTabChanged>>", self.detail_changed, add="+")
+        self.button(inner,"Consultar hardware",self.read_hardware)
 
-    def detail_changed(self, _event):
-        if self.dashboard.book.select() == str(self.dashboard.hardware) and self.hw:
-            self.hardware_result({})
+    def build_game(self):
+        from .session_tools import energy
+        body = self.game_page.body
+        label(body,"Qué hace",bold=True)
+        label(body,"Guarda un perfil de programas y revisa cuáles están abiertos. En Procesos puedes reducir su prioridad. Puedes cerrar el grupo o reiniciar una aplicación individual. Alto rendimiento cambia el plan de energía hasta que lo restaures.")
+        label(body,"Qué cambia",bold=True)
+        table = ttk.Treeview(body,columns=("action","effect","permission","undo"),show="headings",height=5)
+        for col,title,width in (("action","Acción",115),("effect","Efecto",230),("permission","Permiso",85),("undo","Cómo revertir",200)):
+            table.heading(col,text=title)
+            table.column(col,width=width,minwidth=60)
+        for values in (
+            ("Guardar perfil","Reemplaza la lista guardada","Usuario","Editar y guardar de nuevo"),
+            ("Bajar prioridad","Cede CPU a otros programas","Usuario","Restaurar prioridad"),
+            ("Cerrar grupo","Puede perder trabajo sin guardar","Usuario","El estado cerrado se pierde"),
+            ("Reiniciar aplicación","Puede perder trabajo sin guardar","Usuario","El estado anterior se pierde"),
+            ("Alto rendimiento","Puede consumir más batería","Según política","Restaurar el plan anterior")):
+            table.insert("","end",values=values)
+        scroll=ttk.Scrollbar(body,orient="horizontal",command=table.xview)
+        table.configure(xscrollcommand=scroll.set)
+        table.pack(fill="x")
+        scroll.pack(fill="x")
+        label(body,"Controles",bold=True)
+        self.game_preview = tk.StringVar()
+        self.game_choice = tk.StringVar(value="Cerrar grupo")
+        choices=("Cerrar grupo","Bajar prioridad del grupo","Alto rendimiento")
+        picker=ttk.Combobox(body,textvariable=self.game_choice,values=choices,state="readonly")
+        picker.pack(anchor="w")
+        def preview(*_):
+            members=", ".join(f"{name} (PID {key[0]})" for key,name in self.group.items())
+            target = "Plan de este equipo" if self.game_choice.get()==choices[2] else members or "Grupo vacío"
+            self.game_preview.set(f"{self.game_choice.get()} · {target}\nCambios pendientes de restaurar en esta sesión: "
+                                  f"{len(self.game_priorities)} prioridades · plan de energía: "
+                                  + ("modificado" if self.game_state["power"] else "sin cambio registrado"))
+        self.game_preview_refresh = preview
+        picker.bind("<<ComboboxSelected>>",preview)
+        preview()
+        label(body,variable=self.game_preview)
+        def apply():
+            choice=self.game_choice.get()
+            entries=tuple(self.group.items())
+            if self.action:
+                return
+            if choice==choices[0]:
+                self.run_group()
+            elif choice==choices[1] and entries and action_help.confirm(self.root,"Prioridad de CPU",self.game_preview.get()):
+                self.start_operation(lambda:self.game_priority(entries))
+            elif choice==choices[2] and action_help.confirm(self.root,"Alto rendimiento",self.game_preview.get()):
+                def activate():
+                    result=energy()
+                    if result.startswith("Alto rendimiento activo."):
+                        self.game_state["power"]=True
+                    return result
+                self.start_operation(activate)
+        def restore():
+            if not self.action and (self.game_priorities or self.game_state["power"]) and action_help.confirm(self.root,"Restaurar sesión de juego",self.game_preview.get()):
+                self.start_operation(self.restore_game)
+        for title,fn in (("Editar selección en Procesos",lambda:self.tabs.select(1)),("Guardar perfil",self.save_game),
+                         ("Cargar y revisar perfil",self.load_game),("Aplicar",apply),("Restaurar todo",restore)):
+            ttk.Button(body,text=title,command=fn).pack(anchor="w")
+        label(body,variable=self.notice)
+
+    def game_priority(self,entries):
+        import psutil
+        results=[]
+        for key,name in entries:
+            try:
+                proc,_=self.manager.checked_process(key)
+                if proc.nice()==psutil.NORMAL_PRIORITY_CLASS:
+                    self.manager.priority(key,False)
+                    self.game_priorities[key]=name
+                    results.append(f"{name}: prioridad reducida.")
+                else:
+                    results.append(f"{name}: se conserva su prioridad.")
+            except (OSError,ValueError,RuntimeError,psutil.Error) as error:
+                results.append(f"{name}: {error}")
+        return "\n".join(results)
+
+    def restore_game(self):
+        import psutil
+        from .session_tools import energy
+        results=[]
+        for key,name in tuple(self.game_priorities.items()):
+            try:
+                proc,_=self.manager.checked_process(key)
+                if proc.nice()==psutil.BELOW_NORMAL_PRIORITY_CLASS:
+                    self.manager.priority(key,True)
+                del self.game_priorities[key]
+                results.append(f"{name}: revisión completada.")
+            except psutil.NoSuchProcess:
+                del self.game_priorities[key]
+                results.append(f"{name}: ya terminó.")
+            except (OSError,ValueError,RuntimeError,psutil.Error) as error:
+                results.append(f"{name}: {error}")
+        if self.game_state["power"]:
+            results.append(energy(True))
+            self.game_state["power"]=False
+        return "\n".join(results)
+
+    def read_hardware(self):
+        self.hw_job.request()
         self.wake()
 
     def build_session(self, parent):
         from .session_tools import pressure, disk_activity, energy, transfers
-        label(parent,"Optimizar la sesión",size=19,bold=True)
+        label(parent,"Optimizar la sesión",size=FONT_SIZES["title"],bold=True)
+        self.session_result = tk.StringVar(value="Elige una consulta o revisa un cambio antes de aplicarlo.")
+        label(parent,variable=self.session_result,color=ACCENT)
         grid = tk.Frame(parent,bg=BG)
         grid.pack(fill="x")
         panels = []
         def section(title, subtitle):
-            tile = tk.Frame(grid, bg=CARD, padx=14, pady=14, highlightthickness=1, highlightbackground=BORDER)
-            panels.append(tile)
-            label(tile,title,size=14,bold=True)
-            label(tile,subtitle,size=10,color=MUTED)
-            return tile
-        def arrange(event):
-            cols = 2 if event.width >= parent.winfo_fpixels("490p") else 1
+            outer, tile_body = tile(grid, padx=SPACE["lg"], pady=SPACE["lg"])
+            panels.append(outer)
+            label(tile_body,title,size=FONT_SIZES["subtitle"],bold=True)
+            label(tile_body,subtitle,size=FONT_SIZES["body"],color=MUTED)
+            return tile_body
+        def arrange(width):
+            cols = 2 if width >= parent.winfo_fpixels("490p") else 1
             if getattr(grid,"columns",None) == cols:
                 return
             grid.columns = cols
@@ -210,8 +326,9 @@ class Premium:
         action(row,"Restaurar",lambda:self.session_tool(lambda:energy(True),"¿Restaurar el plan anterior?","Restaurar plan"))
         bits = section("Transferencias","Gestiona las descargas BITS de tu cuenta.")
         self.transfer_entries = {}
-        self.transfer_box = ttk.Combobox(bits,state="readonly",width=15)
-        self.transfer_box.pack(fill="x",pady=(0,5))
+        self.transfer_box = fluent_select(bits, ("",), width=240)
+        self.transfer_box.set("")
+        self.transfer_box.pack(fill="x",pady=(0,SPACE["xs"]))
         row = actions(bits,"Descargas en segundo plano")
         action(row,"Consultar",lambda:self.session_tool(transfers,""))
         action(row,"Pausar",lambda:self.change_transfer(False))
@@ -220,15 +337,45 @@ class Premium:
         self.daily_entries = {}
         self.daily_name = tk.StringVar()
         self.daily_time = tk.StringVar(value="19:00")
-        self.daily_box = ttk.Combobox(daily,textvariable=self.daily_name,state="readonly",width=15)
-        self.daily_box.pack(fill="x",pady=(0,5))
+        self.daily_box = fluent_select(daily, ("",), variable=self.daily_name, width=240)
+        self.daily_box.pack(fill="x",pady=(0,SPACE["xs"]))
         row = actions(daily,"Tareas programadas")
         action(row,"Consultar",self.list_daily)
         ttk.Entry(row,textvariable=self.daily_time,width=6).pack(side="left",padx=4)
         action(row,"Cambiar hora",self.move_daily)
-        grid.bind("<Configure>",arrange)
-        self.session_result = tk.StringVar()
-        label(parent,variable=self.session_result,color=ACCENT)
+        startup = section("Retraso al iniciar sesión","Elige una tarea de tu cuenta y cuándo podrá arrancar.")
+        self.logons = {}
+        self.logon_box = ttk.Combobox(startup,state="readonly")
+        self.logon_box.pack(fill="x")
+        self.delay_choice = tk.StringVar(value="15")
+        label(startup,"Minutos después de iniciar sesión")
+        ttk.Combobox(startup,state="readonly",values=(0,5,15,30,60),textvariable=self.delay_choice).pack(fill="x")
+        row = actions(startup,"Tareas programadas")
+        action(row,"Consultar tareas",lambda:self.session_tool(self.logon_tasks,""))
+        self.delay_apply = action(row,"Programar inicio",self.apply_delay)
+        self.delay_apply.state(["disabled"])
+        arrange(1)
+        grid.bind("<Configure>",lambda event:arrange(event.width))
+
+    @staticmethod
+    def logon_tasks():
+        from .startup_sources import tasks
+        result = tasks()
+        return {"logons":[row for row in result["rows"] if row.get("canDelay")],
+                "partial":result.get("partial",False)}
+
+    def apply_delay(self):
+        from .startup_sources import tasks
+        entry = self.logons.get(self.logon_box.get())
+        if not entry:
+            return
+        minutes = int(self.delay_choice.get())
+        def change():
+            tasks(dict(path=entry["path"],signature=entry["signature"],enabled=entry["enabled"],minutes=minutes))
+            result = self.logon_tasks()
+            result["message"] = f"{entry['name']}: retraso aplicado de {minutes} min."
+            return result
+        self.session_tool(change,f"{entry['path']} · retraso actual: {entry['delay'] or '0 min'}. ¿Programar {minutes} minutos después de iniciar sesión?","Programar inicio")
 
     def change_transfer(self, resume):
         from .session_tools import transfers
@@ -283,15 +430,16 @@ class Premium:
     def build_plots(self):
         self.plots=[]
         self.plot_values = []
-        for i,(title,color) in enumerate((("Procesador",ACCENT),("Memoria",BLUE),("Lectura de disco","#e4ae77"),("Escritura de disco","#b8a0dd"))):
-            tile = tk.Frame(self.plot_frame,bg=CARD,highlightthickness=1,highlightbackground=BORDER,padx=14,pady=12)
-            tile.grid(row=i//2,column=i%2,sticky="nsew",padx=4,pady=4)
+        for i,(title,color) in enumerate((("Procesador",ACCENT),("Memoria",BLUE),
+                                          ("Lectura de disco",TOKENS["chart_disk_read"]),("Escritura de disco",TOKENS["chart_disk_write"]))):
+            outer_tile, tile_body = tile(self.plot_frame, padx=SPACE["lg"], pady=SPACE["md"])
+            outer_tile.grid(row=i//2,column=i%2,sticky="nsew",padx=SPACE["xs"],pady=SPACE["xs"])
             self.plot_frame.columnconfigure(i%2,weight=1,uniform="plot")
-            label(tile,title,color=MUTED,bold=True)
+            label(tile_body,title,color=MUTED,bold=True)
             value = tk.StringVar(value="—")
             self.plot_values.append(value)
-            label(tile,variable=value,size=20,bold=True)
-            chart = tk.Canvas(tile,width=100,height=80,bg=CARD,highlightthickness=0)
+            label(tile_body,variable=value,size=FONT_SIZES["display"],bold=True)
+            chart = tk.Canvas(tile_body,width=100,height=80,bg=CARD,highlightthickness=0,takefocus=0)
             chart.pack(fill="x")
             for y in (15,45,75):
                 chart.create_line(0,y,3000,y,fill=BORDER,dash=(2,6))
@@ -329,11 +477,11 @@ class Premium:
         self.history.append(tuple(s[k] for k in ("t","cpu","ram","read","write")))
         if not self.root.winfo_viewable():
             return
-        section = self.dashboard.book.select()
-        if section == str(self.dashboard.live):
+        section = self.tabs.select()
+        if section == str(self.dashboard.frame):
             self.draw_plots(s["t"])
             return
-        if section != str(self.dashboard.hardware) or s["disk"] is None:
+        if section != str(self.hardware_page.frame) or s["disk"] is None:
             return
         m,d=s["mem"],s["disk"]
         self.gauge.itemconfigure(self.ring,extent=-min(359.99,s["ram"]*3.6))
@@ -364,8 +512,10 @@ class Premium:
         self.sensor_label.configure(text="Sensor no disponible" if self.sensors.get() and not temps else "")
         if self.sensors.get():
             for name,t in temps:
-                tk.Label(self.sensor_rows,text=f"{name} · {t:.0f} °C",bg=CARD,
-                         fg="#ff655d" if t>=80 else GOLD if t>=60 else ACCENT).pack(anchor="w")
+                tag = "✕ [Alto]" if t>=80 else "▲ [Moderado]" if t>=60 else "✓ [Normal]"
+                color = TOKENS["status_error"] if t>=80 else TOKENS["status_warn"] if t>=60 else TOKENS["status_ok"]
+                tk.Label(self.sensor_rows,text=f"{tag} {name} · {t:.0f} °C",bg=CARD,
+                         fg=color,font=font_spec("body", root=self.root)).pack(anchor="w")
             extra=" · ".join(f"{d['name']}: {d['health']}" +
                   (f" · vida útil restante estimada {100-d['wear']}/100" if isinstance(d.get("wear"),int) and 0<=d["wear"]<=100 else "")
                   for d in drives)
@@ -379,17 +529,15 @@ class Premium:
         for index, (field, title, color) in enumerate((("ram", "Mayor uso de memoria", ACCENT),
                                                        ("cpu", "Mayor uso de CPU", BLUE))):
             highlights.columnconfigure(index, weight=1, uniform="leaders")
-            panel = tk.Frame(highlights, bg=CARD, highlightthickness=1, highlightbackground=BORDER)
-            panel.grid(row=0, column=index, sticky="nsew", padx=(0, 4) if index == 0 else (4, 0))
-            tk.Frame(panel, height=2, bg=color).pack(fill="x")
-            inner = tk.Frame(panel, bg=CARD, padx=12, pady=8)
-            inner.pack(fill="both", expand=True)
-            label(inner, title, size=9, color=MUTED)
+            panel = inner = tk.Frame(highlights, bg=CARD, padx=SPACE["md"], pady=SPACE["sm"])
+            panel.grid(row=0, column=index, sticky="nsew", padx=(0, SPACE["xs"]) if index == 0 else (SPACE["xs"], 0))
+            tk.Frame(inner, height=2, bg=color).pack(fill="x", pady=(0, SPACE["xs"]))
+            label(inner, title, size=FONT_SIZES["caption"], color=MUTED)
             amount = tk.StringVar(value="—")
             name = tk.StringVar(value="Esperando lectura")
             self.leaders[field] = (amount, name)
-            label(inner, variable=amount, size=17, bold=True, family="Segoe UI")
-            label(inner, variable=name, size=9, color=MUTED)
+            label(inner, variable=amount, size=FONT_SIZES["title"], bold=True)
+            label(inner, variable=name, size=FONT_SIZES["caption"], color=MUTED)
 
         toolbar = tk.Frame(body, bg=BG)
         toolbar.pack(fill="x", pady=(0, 8))
@@ -401,13 +549,13 @@ class Premium:
         ttk.Entry(toolbar, width=8, textvariable=self.query).pack(side="left", fill="x", expand=True)
         pane = tk.Frame(body, bg=BORDER, padx=1, pady=1)
         pane.pack(fill="x")
-        cols = ("name", "ram", "cpu", "pid", "status")
+        cols = ("name", "ram", "cpu", "pid")
         self.table = ttk.Treeview(pane, columns=cols, show="headings", height=10, selectmode="browse")
-        scrollbar = ttk.Scrollbar(pane, command=self.table.yview)
+        scrollbar = ttk.Scrollbar(pane, orient="vertical", command=self.table.yview)
         scrollbar.pack(side="right", fill="y")
         self.table.configure(yscrollcommand=scrollbar.set)
         self.table.pack(fill="x", expand=True)
-        for col, title, width in zip(cols, ("Programa", "RAM (MiB)", "CPU %", "PID", "Estado"), (185, 96, 68, 60, 96)):
+        for col, title, width in zip(cols, ("Programa", "RAM (MiB)", "CPU %", "PID"), (245, 96, 68, 60)):
             self.table.heading(col, text=title, anchor="w" if col in ("name","status") else "e")
             self.table.column(col, width=width, minwidth=45, anchor="w" if col in ("name","status") else "e")
             if col in ("ram","cpu"):
@@ -417,68 +565,112 @@ class Premium:
             if tuple(self.table["displaycolumns"]) != columns:
                 self.table.configure(displaycolumns=columns)
         self.table.bind("<Configure>", resize)
-        self.table.tag_configure("stripe", background=CARD)
-        self.table.tag_configure("alert", foreground="#ffc593")
+        self.table.tag_configure("stripe", background=TOKENS["card_alt"])
+        self.table.tag_configure("alert", foreground=TOKENS["status_warn"])
         self.mapping = {}
         self.displayed = {}
         self.query.trace_add("write", lambda *_:self.render())
         self.tally = tk.StringVar(value="Consultando procesos…")
-        count_label=label(body, variable=self.tally, color=MUTED, size=9)
+        count_label=label(body, variable=self.tally, color=MUTED, size=FONT_SIZES["caption"])
         count_label.pack(before=pane, fill="x")
         self.selection_note = tk.StringVar(value="Selecciona un proceso para administrarlo.")
-        selected_card, selected_body = card(body, "Proceso seleccionado", "")
-        selected_card.pack(fill="x", pady=(10,2))
-        label(selected_body, variable=self.selection_note, size=10)
-        guidance=action_help.Advice(selected_body,"Procesos")
+        selected_body = tk.Frame(body,bg=CARD,highlightthickness=1,highlightbackground=BORDER,
+                                 padx=SPACE["lg"],pady=SPACE["md"])
+        self.selected_body = selected_body
+        label(selected_body,"Proceso seleccionado",bold=True)
+        label(selected_body, variable=self.selection_note, size=FONT_SIZES["body"])
+        help_area = tk.Frame(selected_body, bg=CARD)
+        guidance = action_help.Advice(help_area, "Procesos")
+        label(selected_body, "Aplicación", bold=True)
         actions = tk.Frame(selected_body, bg=CARD)
         actions.advice, actions.default_topic=guidance,"Procesos"
         actions.pack(fill="x")
         self.proc_buttons = [self.button(actions, title, lambda r=restart:self.action_start(r))
                              for title,restart in (("Detener", False), ("Reiniciar", True))]
+        label(selected_body, "Prioridad del procesador", bold=True)
         priority = tk.Frame(selected_body, bg=CARD)
         priority.advice, priority.default_topic=guidance,"Procesos y perfil de juego"
         priority.pack(fill="x")
         for title, normal in (("Reducir prioridad CPU", False), ("Prioridad normal", True)):
             self.proc_buttons.append(self.button(priority, title, lambda n=normal:self.set_priority(n)))
+        label(selected_body, "Grupo de procesos", bold=True)
         group = tk.Frame(selected_body, bg=CARD)
         group.advice, group.default_topic=guidance,"Procesos y perfil de juego"
         group.pack(fill="x")
-        self.group = {}
         self.proc_buttons.append(self.button(group, "Añadir al grupo", self.add_to_group))
         self.group_run = self.button(group, "Cerrar grupo (0)", self.run_group)
         self.group_run.state(["disabled"])
         self.button(group, "Vaciar selección", self.clear_group)
-        profile = tk.Frame(selected_body, bg=CARD)
-        profile.advice, profile.default_topic=guidance,"Procesos y perfil de juego"
-        profile.pack(fill="x")
-        self.button(profile, "Guardar perfil de juego", self.save_game)
-        self.button(profile, "Cargar perfil", self.load_game)
+        for row in (actions, priority, group):
+            self.layout_process_actions(row)
+        help_area.pack(fill="x", pady=(8, 0))
         self.table.bind("<<TreeviewSelect>>", self.selected_process)
         self.selected_process()
-        self.notice = tk.StringVar()
         label(body, variable=self.notice, color=BLUE)
         self.alert_text = tk.StringVar()
-        label(body, variable=self.alert_text, color="#ffc593")
+        label(body, variable=self.alert_text, color=TOKENS["status_warn"])
+
+    @staticmethod
+    def layout_process_actions(row):
+        buttons = row.winfo_children()
+        for button in buttons:
+            button.pack_forget()
+        columns = 0
+
+        def arrange(event):
+            nonlocal columns
+            minimum = max(button.winfo_reqwidth() for button in buttons) + 8
+            count = max(1, min(len(buttons), event.width // minimum))
+            if count == columns:
+                return
+            for index in range(max(count, columns)):
+                row.columnconfigure(index, weight=int(index < count),
+                                    uniform="action" if index < count else "")
+            columns = count
+            for index, button in enumerate(buttons):
+                button.grid(row=index // count, column=index % count,
+                            sticky="ew", padx=3, pady=3)
+        row.bind("<Configure>", arrange, add="+")
+        # Give the empty row an initial height so Tk can lay it out.
+        row.configure(height=max(button.winfo_reqheight() for button in buttons))
 
     def selected_process(self, *_):
         selection = self.table.selection()
         row = self.mapping.get(selection[0]) if selection else None
+        if bool(row) != bool(self.selected_body.winfo_manager()):
+            if row:
+                self.selected_body.pack(fill="x", pady=(SPACE["md"], SPACE["xs"]))
+            else:
+                self.selected_body.pack_forget()
         for button in self.proc_buttons:
-            button.state(["!disabled"] if row else ["disabled"])
+            if bool(row) == button.instate(["disabled"]):
+                button.state(["!disabled"] if row else ["disabled"])
         key = row["key"] if row else None
-        if key and self.path_key != key and self.path_job is None:
+        if key and self.path_job is None and self.tabs.select() == str(self.processes.frame) and (self.path_key != key or time.monotonic()-self.details_at >= 5):
             self.requested_key = key
-            self.path_job = SingleFlight(lambda: self.manager.path(key))
+            self.path_job = SingleFlight(lambda: self.manager.details(key))
             self.path_job.request()
-        path = (self.path_value or "Ruta sin acceso") if self.path_key == key else "Consultando ruta…"
-        self.selection_note.set(f"{row['name']}  ·  PID {key[0]}  ·  {path}"
-                                if row else "Selecciona un proceso para administrarlo.")
+        note = "Selecciona un proceso para administrarlo."
+        if row:
+            note = f"{row['name']}  ·  PID {key[0]}"
+            if self.path_key == key:
+                path,status = self.path_value
+                state = {"running":"Activo","stopped":"Suspendido","sleeping":"En espera"}.get(status,status or "Estado sin acceso")
+                note += f"  ·  {state}\n{path or 'Ruta sin acceso'}"
+            else:
+                note += "  ·  Consultando detalles…"
+        if self.selection_note.get() != note:
+            self.selection_note.set(note)
 
     def sort_by(self, key):
         if key not in ("ram", "cpu"):
             return
         current, descending = self.sort
         self.sort = (key, not descending if key == current else True)
+        if len(self.rows) > 250:
+            self.render()
+            self.table.yview_moveto(0)
+            return
         ordered = self.ordered_ids()
         self.table.set_children("", *ordered)
         self.table.yview_moveto(0)
@@ -504,16 +696,23 @@ class Premium:
         alerts=[]
         query=self.query.get().strip().casefold()
         high=self.high_only.get()
-        for r in self.rows:
+        rows = self.rows
+        if len(rows) > 250:
+            key, descending = self.sort
+            missing = float("-inf") if descending else float("inf")
+            rows = sorted(rows,key=lambda row: row[key] if row[key] is not None else missing,reverse=descending)
+        for r in rows:
             flag=self.flags.get(r["key"])
             if flag:
-                alerts.append(f"{self.sample_clock} · {r['name']} · {flag}")
+                alerts.append(f"▲ {self.sample_clock} · {r['name']} · {flag}")
             if query not in r["name"].casefold() or (high and (r['ram'] or 0)<=100*2**20 and (r['cpu'] or 0)<=10):
                 continue
+            if len(self.mapping) >= 250:
+                break
             iid=str(r["key"])
             self.mapping[iid]=r
             values=(r["name"], "—" if r["ram"] is None else f"{r['ram']/2**20:.1f}",
-                    "—" if r["cpu"] is None else f"{r['cpu']:.1f}", r["key"][0], {"running": "Activo", "stopped": "Detenido", "sleeping": "En espera"}.get(r["status"], r["status"] or "—"))
+                    "—" if r["cpu"] is None else f"{r['cpu']:.1f}", r["key"][0])
             tags = (("stripe",) if r["key"][0] // 4 % 2 == 0 else ()) + (("alert",) if flag else ())
             appearance=(values,tags)
             if iid not in previous:
@@ -576,8 +775,9 @@ class Premium:
 
     def clear_group(self):
         self.group.clear()
-        self.group_run.configure(text="Cerrar grupo (0)")
-        self.group_run.state(["disabled"])
+        if hasattr(self,"group_run"):
+            self.group_run.configure(text="Cerrar grupo (0)")
+            self.group_run.state(["disabled"])
 
     def run_group(self):
         if self.action or not self.group:
@@ -604,22 +804,21 @@ class Premium:
         self.notice.set("Deteniendo…")
         self.action=SingleFlight(lambda:self.manager.act(r["key"],restart,force,self.stages.put),finish_on_exit=True)
         self.action.request()
-        if self.timer is not None:
-            self.wake()
+        self.wake()
 
     def tick(self):
         self.timer=None
         active=self.tabs.select()
         now=time.monotonic()
         visible = bool(self.root.winfo_viewable())
-        recording = self.background.get() and active == str(self.dashboard.frame)
-        section = self.dashboard.book.select() if active == str(self.dashboard.frame) else ""
-        hardware_visible = visible and section == str(self.dashboard.hardware)
+        recording = self.background.get()
+        hardware_visible = visible and active == str(self.hardware_page.frame)
         self.monitor.details = hardware_visible
         if self.path_job:
             reply = self.path_job.take()
             if reply:
-                self.path_key, self.path_value = self.requested_key, reply[0]
+                self.path_key, self.path_value = self.requested_key, reply[0] or ("","")
+                self.details_at = now
                 self.path_job.close()
                 self.path_job = None
                 self.selected_process()
@@ -628,24 +827,19 @@ class Premium:
                                      (self.sensor_job,self.dashboard,30,self.hardware_result),
                                      (self.proc_job,self.processes,2,self.process_result)):
             reply=job.take()
-            if reply and (active==str(page.frame) or job in (self.hw_job,self.sensor_job)):
+            live = visible and active == str(self.dashboard.frame)
+            eligible = ((job is self.proc_job and visible and active == str(self.processes.frame))
+                        or (job is self.monitor_job and (live or recording or hardware_visible))
+                        or (job is self.sensor_job and hardware_visible and self.sensors.get()))
+            if reply and (eligible or job is self.hw_job and hardware_visible):
                 data,error=reply
                 if not error:
                     show(data)
-                elif job in (self.hw_job,self.sensor_job):
-                    self.deadline[job] = now + 30
-                    self.hardware_result({})
-                elif job is self.monitor_job:
-                    self.metrics.set("Lectura de Windows no disponible.")
-                else:
+                elif job is self.proc_job:
                     self.notice.set("No se pudieron consultar los procesos.")
-            if job in (self.hw_job,self.sensor_job) and not hardware_visible:
-                continue
-            if job is self.monitor_job and not recording and section not in (str(self.dashboard.live),str(self.dashboard.hardware)):
-                continue
-            if job is self.sensor_job and not self.sensors.get():
-                continue
-            if active in self.enabled and active == str(page.frame) and (visible or (recording and job is self.monitor_job)):
+                elif hardware_visible:
+                    self.device.set("Lectura no disponible.")
+            if eligible:
                 if now >= self.deadline.get(job, 0) and job.request():
                     self.deadline[job] = now + period
                 if not job.busy and self.deadline.get(job, float("inf")) != float("inf"):
@@ -660,6 +854,12 @@ class Premium:
                 self.action=None
                 if getattr(self, 'session_action', False):
                     self.session_action = False
+                    if not error and isinstance(data,dict) and "logons" in data:
+                        self.logons = {entry["path"]:entry for entry in data["logons"]}
+                        self.logon_box.configure(values=tuple(self.logons))
+                        self.logon_box.set(next(iter(self.logons),""))
+                        self.delay_apply.state(["!disabled"] if self.logons else ["disabled"])
+                        data = data.get("message",f"{len(self.logons)} tareas compatibles con retraso.") + (" Lectura parcial." if data.get("partial") else "")
                     if not error and isinstance(data,dict) and "transfers" in data:
                         self.transfer_entries = {f"{j['name']} · {j['state']} · {j['id']}":j for j in data["transfers"]}
                         self.transfer_box.configure(values=tuple(self.transfer_entries))
@@ -676,10 +876,12 @@ class Premium:
                 if not error and isinstance(data, dict):
                     self.clear_group()
                     self.group.update(data)
-                    if data:
+                    if data and hasattr(self,"group_run"):
                         self.group_run.state(["!disabled"])
                         self.group_run.configure(text=f"Cerrar grupo ({len(data)})")
                     data = "Perfil: " + (", ".join(self.group.values()) or "sin coincidencias activas.")
+                if hasattr(self,"game_preview_refresh"):
+                    self.game_preview_refresh()
                 self.notice.set(error or data)
                 if self.target and error and error.startswith("TimeoutExpired:"):
                     restart, force, row = self.target
@@ -708,13 +910,14 @@ class Premium:
 
     def hardware_result(self,data):
         self.hw.update(data)
-        if not self.dashboard.hardware.winfo_ismapped():
+        if self.tabs.select() != str(self.hardware_page.frame) or not hasattr(self,"gauge"):
             return
         self.paint_hw()
         if self.disk_note.winfo_manager() and self.sensors.get():
             self.show_disks()
 
     def close(self):
+        self.ready = False
         if self.timer is not None:
             self.root.after_cancel(self.timer)
         if self.path_job:

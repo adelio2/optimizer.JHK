@@ -142,3 +142,24 @@ def weekly(remove=False):
     if proc.returncode:
         raise OSError("Windows rechazó la operación. Una tarea existente de otra instalación se conserva.")
     return "Programación cancelada." if remove else "Domingos a las 18:00, con tu sesión abierta. JHK pedirá autorización."
+
+
+def network_status():
+    """Read-only summary of network adapters and IP addresses via psutil."""
+    import socket
+    import psutil
+    stats = psutil.net_if_stats()
+    addrs = psutil.net_if_addrs()
+    lines = []
+    for name in sorted(stats):
+        st = stats[name]
+        state = "Activo" if st.isup else "Inactivo"
+        speed = f"{st.speed} Mbps" if st.speed else "velocidad n/d"
+        ips = [
+            a.address
+            for a in addrs.get(name, ())
+            if a.family in (socket.AF_INET, socket.AF_INET6) and not a.address.startswith("fe80:")
+        ]
+        addr_text = ", ".join(ips[:3]) if ips else "sin IP asignada"
+        lines.append(f"{name} · {state} · {speed} · MTU {st.mtu} · {addr_text}")
+    return "\n".join(lines) or "No se detectaron adaptadores de red."

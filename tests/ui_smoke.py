@@ -63,6 +63,9 @@ def main():
             assert fake.calls == 0
             assert not hasattr(app, "lab")
             assert "optimizer_jhk.simulation" not in sys.modules
+            assert app.extra is None and not hasattr(app.premium,"table")
+            app.workspace.tabs.select(9)
+            root.update()
             assert all(value.get() == "—" for value in app.values.values())
 
             app.reflow(SimpleNamespace(width=900))
@@ -83,12 +86,12 @@ def main():
             tabs = app.workspace.tabs
             original_scale = root.tk.call("tk", "scaling")
             root.deiconify()
-            for scale, width in ((1.333, 520), (2.0, 640), (1.333, 1050)):
+            for scale, width in ((1.333, 520), (1.667, 640), (2.0, 640), (1.333, 1050)):
                 root.tk.call("tk", "scaling", scale)
                 root.geometry(f"{width}x600")
                 tabs.select(3)
                 root.update()
-                assert app.workspace.compact == (width < 850)
+                assert app.workspace.compact == (width < 850 or root.winfo_height() < 640)
                 assert not any(isinstance(w, tk.Toplevel) for w in root.winfo_children())
                 page = root.nametowidget(tabs.select())
                 links = [w for w in controls(page) if isinstance(w, ttk.Button) and w.winfo_ismapped()]
@@ -147,6 +150,27 @@ def main():
                 app.process_link.invoke()
                 root.update()
                 assert tabs.index("current") == 1 and hasattr(app.premium, "table")
+                panel = app.premium.processes
+                def selected_panels():
+                    return [w for w in controls(panel.body) if isinstance(w,tk.Label) and w.cget("text")=="Proceso seleccionado"]
+                selected, = selected_panels()
+                for direction in (1,-1,1,-1):
+                    panel.canvas.yview_scroll(direction,"pages")
+                    root.update()
+                    assert selected_panels()==[selected]
+                assert not any(isinstance(w,ttk.Button) and "perfil" in w.cget("text").lower() for w in controls(panel.body))
+                tabs.select(8)
+                root.update()
+                session_buttons = {w.cget("text"):w for w in controls(app.premium.session_page.body) if isinstance(w,ttk.Button)}
+                for title in ("Alto rendimiento","Restaurar","Paginación","Pausar","Cambiar hora","Consultar tareas"):
+                    assert session_buttons[title].winfo_ismapped(),title
+                with patch("optimizer_jhk.startup_sources.tasks",return_value={"rows":[],"partial":False}):
+                    session_buttons["Consultar tareas"].invoke()
+                    pump_until(root,lambda:app.premium.action is None)
+                    assert "0 tareas compatibles" in app.premium.session_result.get()
+                    assert tabs.index("current")==8 and app.premium.delay_apply.instate(["disabled"])
+                tabs.select(1)
+                root.update()
                 live = app.premium
                 live.process_result([dict(key=(8,1), name="Editor", ram=200*2**20, cpu=4.0, exe="", status="running"),
                                      dict(key=(9,2), name="Notas", ram=30*2**20, cpu=6.0, exe="", status="running")])
@@ -216,6 +240,8 @@ def main():
                 tabs.select(0)
                 root.update()
 
+            pump_until(root,lambda:app.premium.timer is None)
+            assert not app.premium.proc_job.busy
             from optimizer_jhk.intelligence import Analysis, Check
             def delayed(cancel, progress):
                 progress("Probando cancelación")
@@ -224,6 +250,7 @@ def main():
             with patch("optimizer_jhk.health_view.Analyzer.collect", side_effect=delayed):
                 tabs.select(4)
                 root.update()
+                app.health.start()
                 assert app.health.worker.busy
                 app.health.stop.invoke()
                 pump_until(root, lambda: not app.health.worker.busy)
@@ -247,9 +274,16 @@ def main():
                     app.report.copy_button.invoke()
                     copy.assert_called_once_with(app.report.text)
             assert not any(isinstance(w, tk.Toplevel) for w in root.winfo_children())
+            for idx in range(7):
+                root.event_generate(f"<Control-Key-{idx + 1}>")
+                root.update()
+                expected_tab = idx
+                assert tabs.index("current") == expected_tab, f"Shortcut Ctrl+{idx + 1} failed"
             tabs.select(0)
             root.update()
 
+            tabs.select(9)
+            root.update()
             # A blocked reader must not block the Tk event loop or spawn another reader.
             fake.gate.clear()
             app.read_button.invoke()
@@ -272,7 +306,13 @@ def main():
             assert "lectura parcial" in app.status.get()
             app.show(replace(fake.value, cpu_percent=None, cpu_interval_seconds=None))
             assert app.values["ram"].get() != "No disponible"
+            assert app.home.lamps["RAM"].cget("text").startswith(("✓", "▲", "✕", "○"))
+            tabs.select(10)
+            root.update()
+            assert "Selecciona una herramienta" in app.extra.output.get("1.0", "end")
 
+            tabs.select(9)
+            root.update()
             app.auto.set(True)
             app.auto_changed()
             pump_until(root, lambda: not app.worker.busy)
@@ -311,5 +351,51 @@ def main():
             root.destroy()
 
 
+def verify_all_screens_in_theme(light):
+    import importlib
+    from optimizer_jhk import appearance, design, widgets, navigation, home_review, maintenance, health_view, action_help, premium_ui, extra_ui, report, ui as ui_mod
+    with patch.object(appearance, "LIGHT", light), \
+         patch.object(appearance, "TOKENS", design.get_tokens("light" if light else "dark", appearance.ACCENT_NAME)):
+        for mod in (widgets, navigation, action_help, home_review, maintenance, health_view, extra_ui, report, premium_ui, ui_mod):
+            importlib.reload(mod)
+        root = tk.Tk()
+        root.withdraw()
+        errors = []
+        root.report_callback_exception = lambda *args: errors.append(args)
+        fake = FakeSampler()
+        app = None
+        try:
+            from optimizer_jhk.intelligence import Analysis
+            with patch("optimizer_jhk.live_metrics.WindowsCounters", side_effect=AssertionError("Real counters forbidden")), \
+                 patch("optimizer_jhk.health_view.Analyzer.collect", return_value=Analysis((), (), "Prueba")), \
+                 patch("optimizer_jhk.report.collect_report", return_value=("Prueba", [])), \
+                 patch("optimizer_jhk.ui.list_sources", return_value=([], [])), \
+                 patch("optimizer_jhk.premium_services.ProcessManagerService.sample", return_value=[]):
+                app = ui_mod.Application(root, sampler=fake, initial_read=False)
+                root.deiconify()
+                for geom in ("900x600", "1920x1080"):
+                    root.geometry(geom)
+                    root.update()
+                    for idx in range(len(app.workspace.tabs.tabs())):
+                        app.workspace.tabs.select(idx)
+                        root.update()
+                    assert app.page.body.winfo_width() <= widgets.ScrollPage.MAX_WIDTH + 2
+                    app.workspace.tabs.select(6)
+                    root.update()
+                if not light:
+                    app = app.reload_appearance()
+                    root.update()
+                    assert app.workspace.tabs.index("current") == 6
+                assert not errors, errors
+        finally:
+            if app is not None and not app.closed:
+                app.close()
+            elif app is None:
+                root.destroy()
+
+
 if __name__ == "__main__":
     main()
+    verify_all_screens_in_theme(False)
+    verify_all_screens_in_theme(True)
+    print("UI smoke themes OK: all 11 screens verified in dark and light themes.")

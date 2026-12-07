@@ -1,5 +1,17 @@
 # Cambios
 
+## 1.0.0-rc14
+
+Rutas independientes para rendimiento, procesos, juego, sesión, hardware y herramientas. Carga de controles al abrir y muestreo según la ruta visible.
+
+## 1.0.0-rc13
+
+Reorganización completa del layout en todas las pantallas: contenedor único con ancho máximo de 1100 px, márgenes uniformes, barra de desplazamiento única por página con `CTkScrollbar` del tema y cabecera con botones `Informe`, `Guía` y `Tema` unificados. En **Mi equipo**: tarjeta de hardware con icono, bloques claros con indicadores explicativos, detalle de categorías colapsable y botones agrupados; en **Limpieza**: casillas `CTkCheckBox` con descripción y caja de resultados con estado vacío y altura adaptativa; en **Rendimiento**: barra única de 7 pestañas alineadas (`En vivo`, `Procesos`, `Análisis`, `Optimizar`, `Hardware`, `Lectura manual`, `Herramientas`) y selector compacto en Herramientas.
+
+## 1.0.0-rc12
+
+Sistema de diseño Fluent centralizado (`design.py`) con temas claro/oscuro, acento configurable, escala de 4 px, radios de esquina, tipografía `Segoe UI Variable` / `Segoe UI` (mínimo 11 pt) y contraste WCAG verificado (≥ 4,5:1 en texto y ≥ 3:1 en controles). Tarjetas redondeadas con borde sutil, jerarquía de botones (primario, secundario, peligro) con estados visibles de hover/pulsado/deshabilitado/foco, indicadores con icono y texto (semáforo, avisos y sensores), atajos de teclado (`Ctrl+1..7` / `Alt+1..7`, `F1`) visibles en la guía y escalado DPI en Windows.
+
 ## 1.0.0-rc11
 
 Avisos en lenguaje sencillo, niveles de riesgo con texto y color y confirmación reforzada para acciones expertas.

@@ -1,0 +1,24 @@
+{
+  "startup_ms": 689,
+  "open_ms": {
+    "Rendimiento": 104.8,
+    "Equipo": 67.0,
+    "Procesos": 1351.9,
+    "Inicio": 122.2,
+    "Mantenimiento": 227.7,
+    "An\u00e1lisis": 150.6,
+    "Informe": 66.2,
+    "Modo juego": 79.4,
+    "Sesi\u00f3n y energ\u00eda": 113.1,
+    "Equipo y discos": 289.5,
+    "Herramientas": 188.4
+  },
+  "idle": {
+    "mean_rss_MiB": 47.39,
+    "cpu_pct_one_core": 1.04
+  },
+  "performance": {
+    "mean_rss_MiB": 48.58,
+    "cpu_pct_one_core": 1.3
+  }
+}

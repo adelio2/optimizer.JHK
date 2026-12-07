@@ -7,7 +7,9 @@ import customtkinter as ctk
 from . import extra_files as files, windows_options as win, action_help
 from .session_tools import energy
 from .sampling import SingleFlight
-from .widgets import CARD, TEXT, MUTED, label
+from .appearance import TOKENS
+from .design import FONT_SIZES, RADIUS, SPACE, font_spec
+from .widgets import CARD, TEXT, MUTED, fluent_button, fluent_select, label, set_textbox_content, themed_textbox
 from .preview import PreviewPages
 
 LARGE="Archivos grandes"
@@ -16,6 +18,7 @@ ACTIONS={
     "Aplicaciones por tamaño": (win.installed,False),
     "Abrir desinstalador de Windows": (win.uninstall_settings,True),
     "Discos y fiabilidad": (win.disks,False),
+    "Estado de red y adaptadores": (win.network_status,False),
     "Reducir efectos visuales": (win.effects,True),
     "Restaurar efectos visuales": (lambda:win.effects(True),True),
     "Plan de ahorro": (lambda:energy(saver=True),True),
@@ -31,29 +34,27 @@ class ExtraTools:
         self.cancel=Event()
         self.plan=None
         self.applying=False
-        label(parent,"Herramientas avanzadas",size=18,bold=True)
-        self.choice=ttk.Combobox(parent,state="readonly",values=(*files.CACHES,LARGE,DUP,*ACTIONS))
-        self.choice.current(0)
-        self.choice.pack(fill="x")
-        self.choice.bind("<<ComboboxSelected>>",lambda _:self.reset())
-        self.advice=action_help.Advice(parent,"Vista previa")
-        bar=tk.Frame(parent,bg=parent.cget("bg"))
-        bar.pack(fill="x",pady=8)
-        self.button=ctk.CTkButton(bar,text="Consultar",command=self.start)
+        label(parent,"Herramientas avanzadas",size=FONT_SIZES["title"],bold=True)
+        controls_row=tk.Frame(parent,bg=parent.cget("bg"))
+        controls_row.pack(fill="x",pady=(0,SPACE["xs"]))
+        self.choice=fluent_select(controls_row,(*files.CACHES,LARGE,DUP,*ACTIONS),command=lambda _v:self.reset(),width=290)
+        self.choice.set(files.CACHES[0])
+        self.choice.pack(side="left",padx=(0,SPACE["sm"]))
+        self.button=fluent_button(controls_row,"Consultar",self.start,variant="primary",height=34)
         self.button.pack(side="left")
-        self.stop=ttk.Button(bar,text="Cancelar consulta",command=self.cancel.set)
+        self.stop=ttk.Button(controls_row,text="Cancelar consulta",command=self.cancel.set)
+        self.advice=action_help.Advice(parent,"Vista previa")
+        self.progress=ttk.Progressbar(parent,mode="indeterminate")
         self.status=tk.StringVar()
         label(parent,variable=self.status,color=MUTED)
-        self.output=ScrolledText(parent,height=9,bg=CARD,fg=TEXT,wrap="word",state="disabled")
-        self.output.pack(fill="x")
+        empty_msg="Selecciona una herramienta arriba y pulsa Preparar vista previa o Consultar."
+        self.output_wrap,self.output=themed_textbox(parent,height=8,empty_text=empty_msg)
+        self.output_wrap.pack(fill="both",expand=True)
         self.pages=PreviewPages(parent,self.show)
         self.reset()
 
     def show(self,text):
-        self.output.configure(state="normal")
-        self.output.delete("1.0","end")
-        self.output.insert("1.0",text)
-        self.output.configure(state="disabled")
+        set_textbox_content(self.output,text)
 
     def reset(self):
         self.plan=None
@@ -95,7 +96,9 @@ class ExtraTools:
         self.button.configure(state="disabled")
         if not self.applying:
             self.stop.pack(side="left",padx=5)
-        self.status.set("Trabajando…")
+        self.status.set("Trabajando… la ventana sigue disponible.")
+        self.progress.pack(fill="x",before=self.output_wrap,pady=(0,SPACE["xs"]))
+        self.progress.start(90)
         self.job=SingleFlight(fn,finish_on_exit=self.applying)
         self.job.request()
         self.parent.after(120,self.poll)
@@ -108,13 +111,15 @@ class ExtraTools:
         self.job.close()
         self.job=None
         self.applying=False
-        self.choice.configure(state="readonly")
+        self.progress.stop()
+        self.progress.pack_forget()
+        self.choice.configure(state="normal")
         self.button.configure(state="normal")
         self.stop.pack_forget()
         result,error=reply
         self.reset()
         if error or self.cancel.is_set():
-            self.status.set(error or "Consulta cancelada.")
+            self.status.set(f"Error: {error}" if error else "Consulta cancelada por el usuario.")
         elif isinstance(result,list) and result:
             self.plan=result
             self.advice.show(self.choice.get())

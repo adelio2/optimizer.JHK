@@ -4,6 +4,7 @@ from tkinter import ttk
 from .widgets import CARD, BORDER, TEXT, MUTED, ACCENT
 
 GUIDE = {
+    "Restaurar sesión de juego": ("Revisa las prioridades y el plan cambiados desde Modo juego.", "Las aplicaciones cerradas y sus documentos no se recuperan.", "Puedes preparar otro perfil."),
     "Limpiar temporales antiguos": ("Elimina definitivamente los archivos de las categorías seleccionadas.", "Libera espacio en disco. Los registros y volcados antiguos pueden servir para investigar errores.", "Para recuperar un archivo eliminado necesitas una copia previa."),
     "Inicio manual": ("Desactiva esta entrada de inicio.", "En las próximas sesiones tendrás que abrir la aplicación manualmente. El proceso actual sigue funcionando.", "Selecciona Reactivar inicio para recuperar la entrada."),
     "Reactivar inicio": ("Restaura la entrada seleccionada.", "Podrá abrirse automáticamente al iniciar sesión y consumir recursos.", "Puedes desactivarla otra vez desde Inicio."),
@@ -22,6 +23,7 @@ GUIDE = {
     "SFC · reparar archivos": ("Windows comprueba y repara archivos de sistema protegidos.", "Requiere administrador. Puede sustituir archivos dañados y tardar varios minutos.", "JHK no ofrece deshacer. Conserva una copia previa."),
     "DISM · analizar imagen": ("Analiza el almacén de componentes de Windows.", "Requiere administrador y puede consumir disco y CPU durante el análisis.", "Esta opción genera un diagnóstico de la imagen."),
     "DISM · reparar imagen": ("Windows intenta reparar el almacén de componentes.", "Requiere administrador y puede descargar archivos y consumir disco y red.", "JHK no ofrece deshacer. Conserva una copia previa."),
+    "Estado de red y adaptadores": ("Consulta el estado, velocidad de enlace, MTU y direcciones IP de los adaptadores de red.", "Solo lee información de red mediante psutil; no modifica conexiones ni DNS.", "Puedes revisar los adaptadores activos sin afectar tu sesión."),
 }
 
 GUIDE.update({
@@ -72,28 +74,38 @@ GUIDE.update({
 SAFE = {"Actividad de disco","Historial","Descargas en segundo plano","Archivos grandes","Duplicados","Aplicaciones por tamaño","Discos y fiabilidad","Vista previa",
         "Espacio y temporales","Papelera","Windows Update","Modo Juego","Planes de energía","Procesos",
         "Programas de inicio","Carpeta Inicio","Tareas programadas","Servicios","Tema","Revisar mi equipo",
-        "Rendimiento y sensores","Paginación","Procesos y perfil de juego","Salud del equipo","Consultas de Windows"}
+        "Rendimiento y sensores","Paginación","Procesos y perfil de juego","Salud del equipo","Consultas de Windows","Estado de red y adaptadores"}
 EXPERT = {"Caché de Windows Update","SFC · reparar archivos","DISM · reparar imagen"}
 def risk(key):
     if key not in GUIDE:
         raise KeyError(key)
     return "Seguro" if key in SAFE else "Solo expertos" if key in EXPERT else "Precaución"
 
-COLORS = {"Seguro":("#dcf4e5","#125c32"), "Precaución":("#fff0bd","#674600"),
-          "Solo expertos":("#ffe0e0","#882323")}
+from .appearance import TOKENS
+from .design import SPACE, font_spec
+from .widgets import ACCENT, CARD, TEXT, fluent_select
+
+COLORS = {
+    "Seguro": (TOKENS["badge_safe_bg"], TOKENS["badge_safe_fg"]),
+    "Precaución": (TOKENS["badge_caution_bg"], TOKENS["badge_caution_fg"]),
+    "Solo expertos": (TOKENS["badge_expert_bg"], TOKENS["badge_expert_fg"]),
+}
+
+RISK_ICONS = {"Seguro": "✓", "Precaución": "▲", "Solo expertos": "✕"}
+
 
 class Advice:
     def __init__(self,parent,key):
         from .widgets import label
-        self.badge=tk.Label(parent,font=("Segoe UI",9,"bold"),padx=8,pady=3)
-        self.badge.pack(anchor="w",pady=(4,2))
-        self.note=label(parent,"",size=10)
+        self.badge=tk.Label(parent,font=font_spec("caption", bold=True, root=parent),padx=SPACE["sm"],pady=SPACE["xs"])
+        self.badge.pack(anchor="w",pady=(SPACE["xs"],2))
+        self.note=label(parent,"")
         self.show(key)
 
     def show(self,key):
         level=risk(key)
         bg,fg=COLORS[level]
-        self.badge.configure(text=level,bg=bg,fg=fg)
+        self.badge.configure(text=f"{RISK_ICONS[level]} {level}",bg=bg,fg=fg)
         self.note.configure(text=" ".join(GUIDE[key][:2]))
 
     def bind(self,widget,key):
@@ -102,9 +114,11 @@ class Advice:
             bg,fg=COLORS[level]
             name={"Seguro":"Safe","Precaución":"Caution","Solo expertos":"Expert"}[level]+".TButton"
             style=ttk.Style(widget)
-            style.configure(name,foreground=fg,background=bg)
-            style.map(name,foreground=[("disabled","#666666"),("!disabled",fg)],
-                      background=[("disabled","#dedede"),("!disabled",bg)])
+            style.configure(name,foreground=fg,background=bg,borderwidth=1,bordercolor=fg,
+                            focusthickness=2,focuscolor=TOKENS["focus_ring"])
+            style.map(name,foreground=[("disabled",TOKENS["btn_sec_disabled_fg"]),("!disabled",fg)],
+                      background=[("disabled",TOKENS["btn_sec_disabled_bg"]),("pressed",bg),("active",bg),("!disabled",bg)],
+                      bordercolor=[("focus",TOKENS["focus_ring"]),("!focus",fg)])
             widget.configure(style=name)
         for event in ("<Enter>","<FocusIn>"):
             widget.bind(event,lambda _,k=key:self.show(k),add="+")
@@ -117,35 +131,36 @@ def confirm(parent, key, target):
 
 def _panel(parent, key, target, browsing):
     root = parent.winfo_toplevel()
-    frame = tk.Frame(root, bg=CARD, highlightbackground=ACCENT, highlightthickness=1, padx=18, pady=14)
+    frame = tk.Frame(root, bg=CARD, highlightbackground=ACCENT, highlightthickness=1, padx=SPACE["xl"], pady=SPACE["lg"])
     frame.place(relx=.5,rely=.5,anchor="center",width=min(510,max(280,root.winfo_width()-28)))
     frame.lift()
     width = min(460,max(230,root.winfo_width()-80))
     def line(text, color=TEXT, bold=False):
         tk.Label(frame,text=text,bg=CARD,fg=color,anchor="w",justify="left",wraplength=width,
-                 font=("Segoe UI",10,"bold" if bold else "normal")).pack(fill="x",pady=2)
+                 font=font_spec("body", bold=bold, root=root)).pack(fill="x",pady=2)
     title=tk.StringVar(value=key)
     if browsing:
-        line("Verde · Seguro     Amarillo · Precaución     Rojo · Solo expertos")
-        picker=ttk.Combobox(frame,textvariable=title,values=tuple(sorted(GUIDE)),state="readonly")
+        line("✓ Seguro     ▲ Precaución     ✕ Solo expertos")
+        line("Atajos: Ctrl+1..7 o Alt+1..7 (secciones) · F1 (Guía) · Esc (Cerrar)")
+        picker=fluent_select(frame,tuple(sorted(GUIDE)),variable=title,command=lambda _v:render(),width=320)
         picker.pack(fill="x",pady=(0,8))
     else:
         line(key,ACCENT,True)
-    badge=tk.Label(frame,font=("Segoe UI",10,"bold"),padx=8,pady=3)
-    badge.pack(anchor="w",pady=4)
+    badge=tk.Label(frame,font=font_spec("body", bold=True, root=root),padx=SPACE["sm"],pady=SPACE["xs"])
+    badge.pack(anchor="w",pady=SPACE["xs"])
     content=tk.Frame(frame,bg=CARD)
     content.pack(fill="both",expand=True)
     scroll=ttk.Scrollbar(content)
     scroll.pack(side="right",fill="y")
     box=tk.Text(content,height=12,width=25,wrap="word",bg=CARD,fg=TEXT,relief="flat",
-                font=("Segoe UI",10),yscrollcommand=scroll.set,padx=4,pady=4)
+                font=font_spec("body", root=root),yscrollcommand=scroll.set,padx=SPACE["xs"],pady=SPACE["xs"])
     scroll.configure(command=box.yview)
     box.pack(fill="both",expand=True)
-    box.tag_configure("heading",foreground=ACCENT,font=("Segoe UI",10,"bold"),spacing1=6)
+    box.tag_configure("heading",foreground=ACCENT,font=font_spec("body", bold=True, root=root),spacing1=SPACE["xs"])
     def render(*_):
         level=risk(title.get())
         bg,fg=COLORS[level]
-        badge.configure(text=level,bg=bg,fg=fg)
+        badge.configure(text=f"{RISK_ICONS[level]} {level}",bg=bg,fg=fg)
         box.configure(state="normal")
         box.delete("1.0","end")
         if target:
@@ -156,8 +171,6 @@ def _panel(parent, key, target, browsing):
         box.configure(state="disabled")
         box.yview_moveto(0)
     render()
-    if browsing:
-        picker.bind("<<ComboboxSelected>>",render)
     bar=tk.Frame(frame,bg=CARD)
     bar.pack(fill="x",pady=(10,0))
     accepted=False
@@ -168,7 +181,8 @@ def _panel(parent, key, target, browsing):
     cancel=ttk.Button(bar,text="Cerrar" if browsing else "Cancelar",command=finish)
     cancel.pack(side="right")
     if not browsing:
-        proceed=ttk.Button(bar,text="Continuar",command=lambda:finish(True))
+        btn_style = "Danger.TButton" if risk(key)=="Solo expertos" else "Accent.TButton"
+        proceed=ttk.Button(bar,text="Continuar",style=btn_style,command=lambda:finish(True))
         proceed.pack(side="right",padx=6)
         if risk(key)=="Solo expertos":
             proceed.state(["disabled"])
