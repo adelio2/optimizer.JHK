@@ -379,6 +379,9 @@ def verify_all_screens_in_theme(light):
                     for idx in range(len(app.workspace.tabs.tabs())):
                         app.workspace.tabs.select(idx)
                         root.update()
+                    assert app.workspace.tabs.tab("current","text") == "Plan"
+                    app.workspace.tabs.select(11)
+                    root.update()
                     assert app.workspace.tabs.tab("current","text") == "Comparar"
                     assert app.comparison.table.winfo_ismapped()
                     assert app.page.body.winfo_width() <= widgets.ScrollPage.MAX_WIDTH + 2
@@ -400,4 +403,4 @@ if __name__ == "__main__":
     main()
     verify_all_screens_in_theme(False)
     verify_all_screens_in_theme(True)
-    print("UI smoke themes OK: all 12 screens verified in dark and light themes.")
+    print("UI smoke themes OK: all 13 screens verified in dark and light themes.")

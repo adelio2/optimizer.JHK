@@ -61,8 +61,10 @@ def capture(label):
         rows, skipped = processes
         top = [dict(name=r.name, pid=r.pid, rss=r.working_set)
                for r in sorted(rows, key=lambda r:r.working_set, reverse=True)[:10]]
-        browsers = sum(r.working_set for r in rows if r.name.casefold() in
-                       {"chrome.exe","msedge.exe","firefox.exe","brave.exe"})
+    from .ram_plan import browser_usage
+    breakdown = optional(lambda:browser_usage(memory.total_bytes if memory else None))
+    if breakdown is not None:
+        browsers=sum(item["rss"] for item in breakdown.values())
     usage = optional(lambda: shutil.disk_usage(root))
     startup = optional(list_sources)
     enabled = [e.name for e in startup[0] if e.enabled and not e.windows_state] if startup else None
@@ -83,7 +85,7 @@ def capture(label):
                 clock_source="sensor" if clock is not None else "Windows", base=meta.get("base_mhz"),
                 temperature=average("temp"), samples=samples, media=meta.get("media"),
                 free=100*usage.free/usage.total if usage and usage.total else None,
-                active=average("active"), queue=average("queue"), top=top, skipped=skipped, browsers=browsers,
+                active=average("active"), queue=average("queue"), top=top, skipped=skipped, browsers=browsers, browser_usage=breakdown,
                 startups=enabled, startup_errors=startup[1] if startup else None,
                 boot=meta.get("boot_ms"), boot_date=meta.get("boot_date"), events=meta.get("boot_events"),
                 hiber=hiber, restart=meta.get("restart"))

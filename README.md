@@ -76,3 +76,5 @@ El código propio de optimizer.JHK se distribuye bajo la GNU General Public Lice
 [Mediciones, umbrales y límites de Comparar](docs/DIAGNOSTICO.md)
 
 En **Comparar**, mide Antes. Si hay presión de memoria, elige una ventana de tu cuenta y revisa su cierre. JHK solicita el cierre normal y comprueba si la ventana desaparece. Para poco espacio o retrasos documentados del inicio, abre la herramienta correspondiente. Mide Después en las mismas condiciones.
+
+Desde **Comparar → Abrir plan para poca RAM**, revisa el inicio por retraso documentado y los navegadores por ruta de instalación. Los cambios del plan quedan asociados a la fecha de Antes.

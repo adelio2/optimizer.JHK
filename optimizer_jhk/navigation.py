@@ -6,7 +6,7 @@ from .design import RADIUS, SPACE, font_spec
 from .widgets import ACCENT, BG, BORDER, CARD, MUTED, SIDE, TEXT, fluent_button
 
 
-SECTIONS = ("Equipo", "Procesos", "Inicio", "Mantenimiento", "Análisis", "Informe", "Rendimiento", "Modo juego", "Sesión y energía", "Equipo y discos", "Herramientas", "Comparar")
+SECTIONS = ("Equipo", "Procesos", "Inicio", "Mantenimiento", "Análisis", "Informe", "Rendimiento", "Modo juego", "Sesión y energía", "Equipo y discos", "Herramientas", "Comparar", "Plan")
 SECTION_ICONS = ("\ue770", "\ue9f5", "\ue7e8", "\ue74d", "\ue9d2", "\ue8a5", "\ue9d9","\ue7fc","\ue945","\ueeda","\ue90f","\ue9d9")
 
 

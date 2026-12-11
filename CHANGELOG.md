@@ -1,6 +1,8 @@
 # Cambios
 
-## Sin publicar
+## 1.0.0-rc16
+
+Plan de usuario para presión de memoria, navegadores por ruta e inicio por impacto medido.
 
 Limpieza de importaciones sin usar y comprobación con `pyflakes` en el flujo de Windows. Las notas de cada borrador de release usan solo la sección de su versión y las versiones `-rc` se marcan como pre-release. README reorganizado con capturas actuales. Añadidos `SECURITY.md` y plantillas de issues.
 

@@ -49,7 +49,7 @@ class Application:
             page = ScrollPage(tabs)
             tabs.add(page.frame, text=name)
             pages.append(page)
-        self.page, processes_page, startup_page, maintenance_page, health_page, report_page, self.performance, game, session, hardware, tools, comparison = pages
+        self.page, processes_page, startup_page, maintenance_page, health_page, report_page, self.performance, game, session, hardware, tools, comparison, plan = pages
         self.health = self.report = self.extra = None
         self.startup_job = self.startup_token = None
         self.built = {0}
@@ -222,11 +222,17 @@ class Application:
                     ttk.Button(hardware.body,text="Análisis del equipo",command=lambda:tabs.select(4)).pack(anchor="w")
                 elif idx == 11:
                     from .compare_view import CompareView
+                    ttk.Button(comparison.body,text="Abrir plan para poca RAM",command=lambda:tabs.select(12)).pack(anchor="w")
                     self.comparison = CompareView(comparison.body,open_cleanup,lambda:tabs.select(2))
+                elif idx == 12:
+                    from .plan_view import PlanView
+                    self.plan = PlanView(plan.body,lambda:tabs.select(11))
                 elif idx == 10:
                     from .extra_ui import ExtraTools
                     self.extra = ExtraTools(tools.body)
                 self.built.add(idx)
+            if idx == 12:
+                self.plan.refresh()
             if idx == 9 and self.auto.get():
                 self.auto_changed()
         tabs.bind("<<NotebookTabChanged>>", load_session, add="+")

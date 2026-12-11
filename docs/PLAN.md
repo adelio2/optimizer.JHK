@@ -1,0 +1,8 @@
+# Plan para poca RAM
+
+El plan usa la última captura Antes y guarda su contexto en %LOCALAPPDATA%/optimizerJHK/snapshots con la fecha original. Cerrar ventanas y gestionar Inicio usan las comprobaciones y fichas existentes. Reabrir una aplicación no recupera documentos sin guardar. La entrada de inicio de HKCU se respalda bajo Software/optimizer.JHK/DisabledStartup; los accesos personales se pueden devolver a Inicio. Selecciona la entrada desactivada para restaurarla. Las tareas compartidas o protegidas aparecen como consulta. Comprueba el efecto del inicio después de volver a iniciar sesión o reiniciar.
+
+El impacto utiliza solo eventos 101 del arranque asociado y una ruta inequívoca del ejecutable de inicio. Las coincidencias ambiguas o sin ruta aparecen sin medición. El desglose de navegadores contrasta nombre y ruta del ejecutable vivo con ubicaciones de instalación conocidas; instalaciones portables, rutas personalizadas y procesos inaccesibles pueden quedar fuera. La suma de RSS puede contar memoria compartida más de una vez. Las capturas anteriores al desglose requieren medir otra vez.
+
+Segundo plano y captura de juegos quedan pendientes de verificar como ajustes HKCU reversibles en Windows 10 y 11. Se consultan las directivas de dispositivo documentadas; no se escriben. Game Bar y Modo juego son funciones distintas. Fuentes: [Privacy CSP](https://learn.microsoft.com/windows/client-management/mdm/policy-csp-privacy), [ApplicationManagement CSP](https://learn.microsoft.com/windows/client-management/mdm/policy-csp-applicationmanagement), [preferencias de Windows 11](https://learn.microsoft.com/windows/apps/develop/settings/settings-windows-11).
+

@@ -24,7 +24,7 @@ try {
             $same=$b.ActivityId -and $b.ActivityId -ne [guid]::Empty -and $b.ActivityId -eq $e.ActivityId
             if(!$same -and $d.StartTime){try{$same=[datetimeoffset]::Parse($d.StartTime) -eq $start}catch{}}
             if($same -and $d.DegradationTime -match '^\d+$'){
-                @{id=$e.Id;name=$d.Name;delay_ms=[long]$d.DegradationTime}
+                @{id=$e.Id;name=$d.Name;path=$d.Path;delay_ms=[long]$d.DegradationTime}
             }
         })
     }
