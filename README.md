@@ -28,6 +28,7 @@ El portátil no tiene firma Authenticode. SmartScreen o el antivirus pueden adve
 | Sesión y energía | Plan de energía, transferencias BITS de tu cuenta y tareas diarias compatibles. |
 | Equipo y discos | Hardware, sensores, discos y su fiabilidad, y análisis del equipo. |
 | Herramientas | Miniaturas, Papelera, caché de Chrome y Edge, caché de Windows Update, archivos grandes, duplicados, aplicaciones instaladas, efectos visuales, plan de ahorro y revisión semanal. |
+| Comparar | Guarda mediciones Antes y Después, muestra causas probables con evidencia y permite copiar o exportar la comparación. |
 | Informe | Resumen por secciones que se puede copiar al portapapeles. |
 
 Antes de borrar, cerrar procesos, cambiar el inicio o ejecutar una reparación aparece una ficha que explica qué hace la acción, qué repercusiones puede tener y cómo revertirla. Puedes elegir **Continuar** o **Cancelar**. El botón **Guía** permite leer las fichas sin ejecutar nada.
@@ -71,3 +72,5 @@ py -3.14 -m venv .venv
 ## Licencia
 
 El código propio de optimizer.JHK se distribuye bajo la GNU General Public License, versión 3 (GPL-3.0-only). Consulta el [texto completo](LICENSE). Las dependencias conservan sus licencias.
+
+[Mediciones, umbrales y límites de Comparar](docs/DIAGNOSTICO.md)

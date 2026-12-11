@@ -49,7 +49,7 @@ class Application:
             page = ScrollPage(tabs)
             tabs.add(page.frame, text=name)
             pages.append(page)
-        self.page, processes_page, startup_page, maintenance_page, health_page, report_page, self.performance, game, session, hardware, tools = pages
+        self.page, processes_page, startup_page, maintenance_page, health_page, report_page, self.performance, game, session, hardware, tools, comparison = pages
         self.health = self.report = self.extra = None
         self.startup_job = self.startup_token = None
         self.built = {0}
@@ -220,6 +220,9 @@ class Application:
                 elif idx == 9:
                     build_manual()
                     ttk.Button(hardware.body,text="Análisis del equipo",command=lambda:tabs.select(4)).pack(anchor="w")
+                elif idx == 11:
+                    from .compare_view import CompareView
+                    self.comparison = CompareView(comparison.body)
                 elif idx == 10:
                     from .extra_ui import ExtraTools
                     self.extra = ExtraTools(tools.body)

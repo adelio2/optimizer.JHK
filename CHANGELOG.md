@@ -4,6 +4,10 @@
 
 Limpieza de importaciones sin usar y comprobación con `pyflakes` en el flujo de Windows. Las notas de cada borrador de release usan solo la sección de su versión y las versiones `-rc` se marcan como pre-release. README reorganizado con capturas actuales. Añadidos `SECURITY.md` y plantillas de issues.
 
+## 1.0.0-rc15
+
+Comparación local Antes/Después, diagnóstico por evidencias, captura de 30 segundos, resumen y exportación CSV.
+
 ## 1.0.0-rc14
 
 Rutas independientes para rendimiento, procesos, juego, sesión, hardware y herramientas. Carga de controles al abrir y muestreo según la ruta visible.

@@ -6,8 +6,8 @@ from .design import RADIUS, SPACE, font_spec
 from .widgets import ACCENT, BG, BORDER, CARD, MUTED, SIDE, TEXT, fluent_button
 
 
-SECTIONS = ("Equipo", "Procesos", "Inicio", "Mantenimiento", "Análisis", "Informe", "Rendimiento", "Modo juego", "Sesión y energía", "Equipo y discos", "Herramientas")
-SECTION_ICONS = ("\ue770", "\ue9f5", "\ue7e8", "\ue74d", "\ue9d2", "\ue8a5", "\ue9d9","\ue7fc","\ue945","\ueeda","\ue90f")
+SECTIONS = ("Equipo", "Procesos", "Inicio", "Mantenimiento", "Análisis", "Informe", "Rendimiento", "Modo juego", "Sesión y energía", "Equipo y discos", "Herramientas", "Comparar")
+SECTION_ICONS = ("\ue770", "\ue9f5", "\ue7e8", "\ue74d", "\ue9d2", "\ue8a5", "\ue9d9","\ue7fc","\ue945","\ueeda","\ue90f","\ue9d9")
 
 
 class Workspace:
@@ -27,7 +27,7 @@ class Workspace:
                  font=font_spec("body", bold=True, root=root)).pack(side="left")
         self.heading(self.rail, "NAVEGACIÓN")
         self.nav = []
-        self.primary_routes = ((0,"Mi equipo"),(3,"Limpieza"),(2,"Inicio"),(6,"Rendimiento"),(1,"Procesos"),(7,"Modo juego"),(8,"Sesión y energía"),(9,"Equipo y discos"),(10,"Herramientas"))
+        self.primary_routes = ((0,"Mi equipo"),(3,"Limpieza"),(2,"Inicio"),(6,"Rendimiento"),(1,"Procesos"),(7,"Modo juego"),(8,"Sesión y energía"),(9,"Equipo y discos"),(10,"Herramientas"),(11,"Comparar"))
         for i, title in self.primary_routes:
             strip = tk.Frame(self.rail, bg=SIDE)
             strip.pack(fill="x", padx=SPACE["sm"], pady=2)
