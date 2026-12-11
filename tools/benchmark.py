@@ -1,10 +1,8 @@
 """Medición local reproducible en Windows con escritorio interactivo."""
 import json
-import statistics
 import subprocess
 import sys
 import time
-import tkinter as tk
 from pathlib import Path
 import psutil
 

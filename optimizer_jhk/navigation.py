@@ -2,7 +2,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from .appearance import TOKENS
-from .design import FONT_SIZES, RADIUS, SPACE, font_spec
+from .design import RADIUS, SPACE, font_spec
 from .widgets import ACCENT, BG, BORDER, CARD, MUTED, SIDE, TEXT, fluent_button
 
 
@@ -52,7 +52,6 @@ class Workspace:
         tk.Frame(self.main, height=1, bg=BORDER).pack(fill="x", padx=SPACE["lg"], pady=(0, SPACE["sm"]))
         from .appearance import ACCENT_NAME, LIGHT, set_accent, toggle_theme
         from .design import ACCENT_PRESETS
-        from . import action_help
         def change_theme():
             mode_key = "light" if LIGHT else "dark"
             panel = tk.Frame(root, bg=CARD, highlightbackground=ACCENT, highlightthickness=1, padx=SPACE["xl"], pady=SPACE["lg"])

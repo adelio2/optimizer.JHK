@@ -4,7 +4,7 @@ from dataclasses import replace
 from unittest.mock import patch
 
 from optimizer_jhk.diagnostics import (
-    GIB, MemorySnapshot, PerformanceInformation, assess,
+    GIB, PerformanceInformation, assess,
     read_windows_memory, snapshot_from_info, _performance_reader,
 )
 from fixtures import demo_snapshot

@@ -21,7 +21,7 @@ from .startup_sources import list_sources, toggle
 from . import action_help
 from .appearance import TOKENS
 from .design import FONT_SIZES, SPACE, font_spec
-from .widgets import ACCENT, BG, BLUE, BORDER, CARD, MUTED, SIDE, TEXT, ScrollPage, card, fluent_select, label, tile
+from .widgets import ACCENT, BG, BLUE, BORDER, CARD, MUTED, TEXT, ScrollPage, card, fluent_select, label, tile
 
 
 class Application:
@@ -593,7 +593,7 @@ class Application:
             active_tab = self.workspace.tabs.index("current")
 
         except tk.TclError:
-            active_tab, perf_tab = 0, 0
+            active_tab = 0
         if self.startup_job:
             self.startup_job.close()
         if self.startup_token is not None:

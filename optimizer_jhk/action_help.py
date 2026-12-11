@@ -1,7 +1,6 @@
 """Ficha de decisión dentro de la ventana principal."""
 import tkinter as tk
 from tkinter import ttk
-from .widgets import CARD, BORDER, TEXT, MUTED, ACCENT
 
 GUIDE = {
     "Restaurar sesión de juego": ("Revisa las prioridades y el plan cambiados desde Modo juego.", "Las aplicaciones cerradas y sus documentos no se recuperan.", "Puedes preparar otro perfil."),

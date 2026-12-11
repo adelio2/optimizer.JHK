@@ -9,3 +9,4 @@ setuptools==84.2.1
 
 customtkinter==5.2.2
 darkdetect==0.8.0
+pyflakes==4.1.0

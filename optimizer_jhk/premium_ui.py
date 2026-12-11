@@ -10,7 +10,7 @@ from .sampling import SingleFlight
 from . import action_help
 from .appearance import TOKENS
 from .design import FONT_SIZES, SPACE, font_spec
-from .widgets import ACCENT, BG, BLUE, BORDER, CARD, MUTED, SIDE, TEXT, ScrollPage, card, fluent_select, label, tile
+from .widgets import ACCENT, BG, BLUE, BORDER, CARD, MUTED, TEXT, card, fluent_select, label, tile
 
 GIB = 2**30
 

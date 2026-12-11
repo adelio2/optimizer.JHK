@@ -5,13 +5,12 @@ import tkinter as tk
 from collections import deque
 from threading import Event
 from tkinter import ttk
-from tkinter.scrolledtext import ScrolledText
 
 from .intelligence import Analyzer
 from .sampling import SingleFlight
 from .appearance import TOKENS
-from .design import FONT_SIZES, SPACE, font_spec
-from .widgets import card, label, set_textbox_content, themed_textbox, ACCENT, BG, CARD, MUTED, SIDE, TEXT
+from .design import FONT_SIZES, SPACE
+from .widgets import card, label, set_textbox_content, themed_textbox, CARD, MUTED, TEXT
 
 
 class SessionLog(logging.Handler):

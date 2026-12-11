@@ -15,7 +15,7 @@ foreach ($dir in 'optimizer_jhk','docs','tests','tools','.github/workflows') {
     $target = New-Item -Force -Type Directory (Join-Path $source $dir)
     Get-ChildItem -File -LiteralPath $dir | Copy-Item -Destination $target
 }
-$files = 'LICENSE','README.md','CHANGELOG.md','CONTRIBUTING.md','requirements.txt','requirements-build.txt','monitor.pyw','start.py','.gitignore'
+$files = 'LICENSE','README.md','CHANGELOG.md','CONTRIBUTING.md','requirements.txt','requirements-build.txt','SECURITY.md','monitor.pyw','start.py','.gitignore'
 foreach ($f in $files) { Copy-Item -LiteralPath $f -Destination $source }
 $zip = "$release/optimizer.JHK-$version-source.zip"
 Add-Type -AssemblyName System.IO.Compression.FileSystem

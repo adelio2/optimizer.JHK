@@ -12,6 +12,7 @@ jobs:
           python-version: '3.14'
           architecture: x64
       - run: python -m pip install -r requirements-build.txt
+      - run: python -m pyflakes optimizer_jhk tools tests start.py monitor.pyw
       - run: python -m unittest discover -s tests
       - run: python tests/ui_smoke.py
       - name: Compilar y generar sumas SHA-256
@@ -32,7 +33,17 @@ jobs:
         with:
           name: release-windows
           path: release
+      - name: Preparar notas de la versión
+        run: |
+          $version = $env:GITHUB_REF_NAME.TrimStart('v')
+          $text = Get-Content CHANGELOG.md -Raw -Encoding utf8
+          $match = [regex]::Match($text, "(?ms)^## $([regex]::Escape($version))\s*\r?\n(.*?)(?=^## |\z)")
+          if (-not $match.Success) { throw "CHANGELOG.md no tiene una sección para $version" }
+          $match.Groups[1].Value.Trim() | Set-Content -Encoding utf8 release-notes.md
       - name: Preparar borrador de release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$env:GITHUB_REF_NAME" --verify-tag --draft --notes-file CHANGELOG.md (Get-ChildItem release -File).FullName
+        run: |
+          $flags = @('--verify-tag', '--draft', '--notes-file', 'release-notes.md')
+          if ($env:GITHUB_REF_NAME -match '-rc\d+$') { $flags += '--prerelease' }
+          gh release create $env:GITHUB_REF_NAME @flags (Get-ChildItem release -File).FullName

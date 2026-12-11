@@ -1,13 +1,12 @@
 import tkinter as tk
 from tkinter import ttk
-from tkinter.scrolledtext import ScrolledText
 
 from . import background, cleanup
 from .sampling import SingleFlight
 from . import action_help
 from .appearance import TOKENS
-from .design import FONT_SIZES, RADIUS, SPACE, font_spec
-from .widgets import ACCENT, BG, BORDER, CARD, MUTED, SIDE, TEXT, fluent_button, label, set_textbox_content, themed_textbox, tile
+from .design import FONT_SIZES, SPACE, font_spec
+from .widgets import ACCENT, BG, BORDER, CARD, MUTED, TEXT, fluent_button, label, set_textbox_content, themed_textbox, tile
 
 
 def amount(size):

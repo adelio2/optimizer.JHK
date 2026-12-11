@@ -9,14 +9,13 @@ import subprocess
 import tkinter as tk
 from pathlib import Path
 from tkinter import ttk
-from tkinter.scrolledtext import ScrolledText
 
 from .sampling import SingleFlight
 from .cleanup import scan, clean, locations, CATEGORIES
 from . import action_help
 from .appearance import TOKENS
 from .design import FONT_SIZES, SPACE, font_spec
-from .widgets import ACCENT, BORDER, CARD, MUTED, SIDE, TEXT, card, fluent_select, label, set_textbox_content, themed_textbox
+from .widgets import ACCENT, MUTED, TEXT, card, fluent_select, label, set_textbox_content, themed_textbox
 
 
 REPAIR = {

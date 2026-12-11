@@ -1,5 +1,4 @@
 """Opciones de la cuenta actual y consultas del sistema."""
-import base64
 import json
 import os
 import subprocess

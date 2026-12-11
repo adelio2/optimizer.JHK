@@ -2,14 +2,11 @@ from threading import Event
 from pathlib import Path
 import tkinter as tk
 from tkinter import ttk, filedialog
-from tkinter.scrolledtext import ScrolledText
-import customtkinter as ctk
 from . import extra_files as files, windows_options as win, action_help
 from .session_tools import energy
 from .sampling import SingleFlight
-from .appearance import TOKENS
-from .design import FONT_SIZES, RADIUS, SPACE, font_spec
-from .widgets import CARD, TEXT, MUTED, fluent_button, fluent_select, label, set_textbox_content, themed_textbox
+from .design import FONT_SIZES, SPACE
+from .widgets import MUTED, fluent_button, fluent_select, label, set_textbox_content, themed_textbox
 from .preview import PreviewPages
 
 LARGE="Archivos grandes"
