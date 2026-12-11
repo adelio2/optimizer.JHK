@@ -3,6 +3,7 @@ import tkinter as tk
 from tkinter import ttk
 
 GUIDE = {
+    "Cerrar ventana": ("Pide a la aplicación que cierre la ventana seleccionada.", "Guarda tus documentos; la aplicación decide si muestra un aviso o conserva procesos abiertos.", "Puedes volver a abrir la aplicación, pero el trabajo sin guardar podría perderse."),
     "Restaurar sesión de juego": ("Revisa las prioridades y el plan cambiados desde Modo juego.", "Las aplicaciones cerradas y sus documentos no se recuperan.", "Puedes preparar otro perfil."),
     "Limpiar temporales antiguos": ("Elimina definitivamente los archivos de las categorías seleccionadas.", "Libera espacio en disco. Los registros y volcados antiguos pueden servir para investigar errores.", "Para recuperar un archivo eliminado necesitas una copia previa."),
     "Inicio manual": ("Desactiva esta entrada de inicio.", "En las próximas sesiones tendrás que abrir la aplicación manualmente. El proceso actual sigue funcionando.", "Selecciona Reactivar inicio para recuperar la entrada."),

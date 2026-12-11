@@ -4,6 +4,7 @@ from tkinter import filedialog, ttk
 from tkinter.scrolledtext import ScrolledText
 
 from .appearance import TOKENS
+from .guided_view import Guided
 from .sampling import SingleFlight
 from .snapshot_rules import compare, diagnose
 from .snapshots import capture, latest, save
@@ -40,7 +41,7 @@ def evidence(data):
 
 
 class CompareView:
-    def __init__(self,parent):
+    def __init__(self,parent,open_cleanup,open_startup):
         self.parent=parent
         self.job=self.token=None
         self.summary=""
@@ -55,6 +56,7 @@ class CompareView:
             self.buttons.append(b)
         self.status=tk.StringVar()
         label(parent,variable=self.status)
+        self.guided=Guided(parent,open_cleanup,open_startup)
         self.data={}
         self.table=ttk.Treeview(parent,columns=("metric","before","after","delta","pct","direction"),show="headings",height=12)
         for key,title,width in zip(self.table["columns"],("Medida","Antes","Después","Diferencia","Cambio %","Sentido"),(195,78,78,84,82,95)):
@@ -111,6 +113,7 @@ class CompareView:
 
     def render(self):
         before,after=(self.data.get(key,{}) for key in ("Antes","Después"))
+        self.guided.update(max((before,after),key=lambda s:s.get("date","")))
         warnings,rows=compare(before,after)
         status=("Falta medir "+("Antes" if not before else "Después")) if not (before and after) else (
             "Comparación condicionada: "+" ".join(warnings) if warnings else "Condiciones básicas comparables. Una diferencia aislada no demuestra causalidad.")

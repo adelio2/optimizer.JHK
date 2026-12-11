@@ -222,7 +222,7 @@ class Application:
                     ttk.Button(hardware.body,text="Análisis del equipo",command=lambda:tabs.select(4)).pack(anchor="w")
                 elif idx == 11:
                     from .compare_view import CompareView
-                    self.comparison = CompareView(comparison.body)
+                    self.comparison = CompareView(comparison.body,open_cleanup,lambda:tabs.select(2))
                 elif idx == 10:
                     from .extra_ui import ExtraTools
                     self.extra = ExtraTools(tools.body)

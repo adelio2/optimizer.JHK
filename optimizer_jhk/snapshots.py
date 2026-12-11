@@ -62,7 +62,7 @@ def capture(label):
         top = [dict(name=r.name, pid=r.pid, rss=r.working_set)
                for r in sorted(rows, key=lambda r:r.working_set, reverse=True)[:10]]
         browsers = sum(r.working_set for r in rows if r.name.casefold() in
-                       {"chrome.exe","msedge.exe","firefox.exe"})
+                       {"chrome.exe","msedge.exe","firefox.exe","brave.exe"})
     usage = optional(lambda: shutil.disk_usage(root))
     startup = optional(list_sources)
     enabled = [e.name for e in startup[0] if e.enabled and not e.windows_state] if startup else None

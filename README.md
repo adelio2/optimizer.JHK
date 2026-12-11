@@ -74,3 +74,5 @@ py -3.14 -m venv .venv
 El código propio de optimizer.JHK se distribuye bajo la GNU General Public License, versión 3 (GPL-3.0-only). Consulta el [texto completo](LICENSE). Las dependencias conservan sus licencias.
 
 [Mediciones, umbrales y límites de Comparar](docs/DIAGNOSTICO.md)
+
+En **Comparar**, mide Antes. Si hay presión de memoria, elige una ventana de tu cuenta y revisa su cierre. JHK solicita el cierre normal y comprueba si la ventana desaparece. Para poco espacio o retrasos documentados del inicio, abre la herramienta correspondiente. Mide Después en las mismas condiciones.
